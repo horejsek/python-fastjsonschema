@@ -159,9 +159,10 @@ class CodeGeneratorDraft04(CodeGenerator):
     def _enum_value_matches(self, var, value):
         if isinstance(value, bool):
             return 'isinstance({var}, bool) and {var} is {val}'.format(var=var, val=repr(value))
-        if isinstance(value, (int, float)) and not isinstance(value, bool):
+        if isinstance(value, (int, float, decimal.Decimal)) and not isinstance(value, bool):
             return (
-                'isinstance({var}, (int, float)) and not isinstance({var}, bool) and {var} == {val}'
+                'isinstance({var}, (int, float, Decimal)) '
+                'and not isinstance({var}, bool) and {var} == {val}'
             ).format(var=var, val=repr(value))
         if value is None:
             return '{var} is None'.format(var=var)
