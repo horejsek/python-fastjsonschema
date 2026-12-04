@@ -28,6 +28,9 @@ def _fix_pattern(pattern: str) -> str:
         elif char == '\\':
             result.append(char)
             escaped = True
+            # The escape is a member of the class, so a `]` right after it closes
+            # the class instead of being a literal first member.
+            class_first = False
         elif in_class:
             result.append(char)
             if class_first:
