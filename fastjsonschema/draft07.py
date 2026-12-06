@@ -118,16 +118,19 @@ class CodeGeneratorDraft07(CodeGeneratorDraft06):
             {
                 'contentEncoding': 'base64',
             }
+
+        The decoded bytes go to ``{variable}_content``, so that the keywords
+        after this one keep seeing the string that is being validated.
         """
         if self._definition['contentEncoding'] == 'base64':
             with self.l('if isinstance({variable}, str):'):
                 with self.l('try:'):
                     self.l('import base64')
-                    self.l('{variable} = {variable}.replace("\\r", "").replace("\\n", "")')
-                    self.l('{variable} = base64.b64decode({variable}, validate=True)')
+                    self.l('{variable}_content = {variable}.replace("\\r", "").replace("\\n", "")')
+                    self.l('{variable}_content = base64.b64decode({variable}_content, validate=True)')
                 with self.l('except Exception:'):
                     self.exc('{name} must be encoded by base64')
-                with self.l('if {variable} == "":'):
+                with self.l('if {variable}_content == "":'):
                     self.exc('contentEncoding must be base64')
 
     def generate_content_media_type(self):
@@ -139,16 +142,31 @@ class CodeGeneratorDraft07(CodeGeneratorDraft06):
             {
                 'contentMediaType': 'application/json',
             }
+
+        With ``contentEncoding`` the media type applies to what that keyword
+        decoded, otherwise to the value itself.
         """
         if self._definition['contentMediaType'] == 'application/json':
-            with self.l('if isinstance({variable}, bytes):'):
-                with self.l('try:'):
-                    self.l('{variable} = {variable}.decode("utf-8")')
-                with self.l('except Exception:'):
-                    self.exc('{name} must encoded by utf8')
-            with self.l('if isinstance({variable}, str):'):
-                with self.l('try:'):
-                    self.l('import json')
-                    self.l('{variable} = json.loads({variable})')
-                with self.l('except Exception:'):
-                    self.exc('{name} must be valid JSON')
+            with self.l('if isinstance({variable}, (bytes, str)):'):
+                if self._definition.get('contentEncoding') == 'base64':
+                    # For a string, contentEncoding ran first and left its bytes in
+                    # {variable}_content; a bytes value went past it untouched.
+                    with self.l('if not isinstance({variable}, str):'):
+                        self.l('{variable}_content = {variable}')
+                else:
+                    self.l('{variable}_content = {variable}')
+                self._generate_json_content()
+
+    def _generate_json_content(self):
+        content = '{}_content'.format(self._variable)
+        with self.l('if isinstance({content}, bytes):', content=content):
+            with self.l('try:'):
+                self.l('{content} = {content}.decode("utf-8")', content=content)
+            with self.l('except Exception:'):
+                self.exc('{name} must encoded by utf8')
+        with self.l('if isinstance({content}, str):', content=content):
+            with self.l('try:'):
+                self.l('import json')
+                self.l('json.loads({content})', content=content)
+            with self.l('except Exception:'):
+                self.exc('{name} must be valid JSON')

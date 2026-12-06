@@ -145,3 +145,47 @@ def test_content_encoding_base64_invalid_characters(schema_version, value):
 def test_content_encoding_base64_line_breaks(schema_version, value):
     validator = compile_schema({'$schema': schema_version, 'contentEncoding': 'base64'})
     validator(value)
+
+
+CONTENT_KEYWORDS = [
+    ({'contentEncoding': 'base64'}, 'aGVsbG8='),
+    ({'contentMediaType': 'application/json'}, '{"a": 1, "b": 2}'),
+]
+
+
+@pytest.mark.parametrize('schema_version', [
+    'http://json-schema.org/draft-07/schema',
+    'https://json-schema.org/draft/2019-09/schema',
+])
+@pytest.mark.parametrize('content_keyword, value', CONTENT_KEYWORDS)
+def test_keywords_after_a_content_keyword_see_the_string(schema_version, content_keyword, value):
+    validator = compile_schema({
+        '$schema': schema_version,
+        'allOf': [content_keyword, {'type': 'string', 'maxLength': 5}],
+    })
+    with pytest.raises(JsonSchemaValueException) as exc_info:
+        validator(value)
+    assert exc_info.value.rule == 'maxLength'
+
+
+@pytest.mark.parametrize('schema_version', [
+    'http://json-schema.org/draft-07/schema',
+    'https://json-schema.org/draft/2019-09/schema',
+])
+@pytest.mark.parametrize('content_keyword, value', CONTENT_KEYWORDS)
+def test_pattern_after_a_content_keyword_matches_the_string(schema_version, content_keyword, value):
+    validator = compile_schema({
+        '$schema': schema_version,
+        'allOf': [content_keyword, {'pattern': '^.+$'}],
+    })
+    assert validator(value) == value
+
+
+@pytest.mark.parametrize('schema_version', [
+    'http://json-schema.org/draft-07/schema',
+    'https://json-schema.org/draft/2019-09/schema',
+])
+@pytest.mark.parametrize('content_keyword, value', CONTENT_KEYWORDS)
+def test_content_keywords_return_the_value_unchanged(schema_version, content_keyword, value):
+    validator = compile_schema(dict(content_keyword, **{'$schema': schema_version}))
+    assert validator(value) == value
