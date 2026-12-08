@@ -112,13 +112,11 @@ class CodeGeneratorDraft2019(CodeGeneratorDraft07):
                 self.l('{variable}_contains = 0')
                 with self.l('for {variable}_key in {variable}:'):
                     with self.l('try:'):
-                        with self.trial_validation():
-                            self.generate_func_code_block(
-                                contains_definition,
-                                '{}_key'.format(self._variable),
-                                self._variable_name,
-                                clear_variables=True,
-                            )
+                        self.generate_trial_code_block(
+                            contains_definition,
+                            '{}_key'.format(self._variable),
+                            self._variable_name,
+                        )
                         self.l('{variable}_contains += 1')
                     self.l('except {}: pass', VALIDATION_EXCEPTIONS)
 

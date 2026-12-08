@@ -1,8 +1,10 @@
+from copy import deepcopy
 import decimal
 import re
 
 from .exceptions import JsonSchemaDefinitionException
 from .generator import VALIDATION_EXCEPTIONS, CodeGenerator, enforce_list, repr_default
+from .ref_resolver import _subschemas
 
 
 JSON_TYPE_TO_PYTHON_TYPE = {
@@ -78,6 +80,7 @@ class CodeGeneratorDraft04(CodeGenerator):
         self._custom_formats = formats
         self._use_formats = use_formats
         self._use_default = use_default
+        self._trial_count = 0
         self._json_keywords_to_function.update((
             ('type', self.generate_type),
             ('enum', self.generate_enum),
@@ -213,6 +216,60 @@ class CodeGeneratorDraft04(CodeGenerator):
         for definition_item in self._definition['allOf']:
             self.generate_func_code_block(definition_item, self._variable, self._variable_name, clear_variables=True)
 
+    def generate_trial_code_block(self, definition, variable, variable_name):
+        """
+        Generates code of a subschema that is only tried out (anyOf, oneOf, not, if,
+        contains). When it fails, the defaults it already filled in are rolled back,
+        so they do not end up in the data or change the result of other subschemas.
+        """
+        if not self._use_default or not self._may_set_default(definition, set()):
+            with self.trial_validation():
+                return self.generate_func_code_block(definition, variable, variable_name, clear_variables=True)
+
+        if 'deepcopy' not in self._extra_imports_objects:
+            self._extra_imports_lines.append('from copy import deepcopy')
+            self._extra_imports_objects['deepcopy'] = deepcopy
+        self._trial_count += 1
+        backup = '{}_trial{}'.format(variable, self._trial_count)
+        self.l('{} = deepcopy({}) if isinstance({}, (dict, list)) else None', backup, variable, variable)
+        with self.l('try:', optimize=False):
+            with self.trial_validation():
+                count = self.generate_func_code_block(definition, variable, variable_name, clear_variables=True)
+            if not count:
+                self.l('pass')
+        with self.l('except {}:', VALIDATION_EXCEPTIONS):
+            with self.l('if isinstance({}, dict):', backup):
+                self.l('{0}.clear(); {0}.update({1})', variable, backup)
+            with self.l('elif isinstance({}, list):', backup):
+                self.l('{}[:] = {}', variable, backup)
+            self.l('raise')
+        return count
+
+    def _may_set_default(self, definition, seen):
+        """
+        Tells whether the generated code for the definition can fill in a default.
+        """
+        if not isinstance(definition, dict):
+            return False
+        if isinstance(definition.get('$ref'), str):
+            return self._ref_may_set_default(definition['$ref'], seen)
+        properties = definition.get('properties')
+        items = definition.get('items')
+        direct = list(properties.values()) if isinstance(properties, dict) else []
+        direct += items if isinstance(items, list) else []
+        if any(isinstance(item, dict) and 'default' in item for item in direct):
+            return True
+        return any(self._may_set_default(item, seen) for item in _subschemas(definition))
+
+    def _ref_may_set_default(self, ref, seen):
+        with self._resolver.in_scope(ref):
+            uri = self._resolver.get_uri()
+        if uri in seen:
+            return False
+        seen.add(uri)
+        with self._resolver.resolving(ref) as resolved:
+            return self._may_set_default(resolved, seen)
+
     def generate_any_of(self):
         """
         Means that value have to be valid by any of those definitions. It can also be valid
@@ -236,8 +293,7 @@ class CodeGeneratorDraft04(CodeGenerator):
             # When we know it's passing (at least once), we do not need to do another expensive try-except.
             with self.l('if not {variable}_any_of_count{count}:', count=count, optimize=False):
                 with self.l('try:', optimize=False):
-                    with self.trial_validation():
-                        self.generate_func_code_block(definition_item, self._variable, self._variable_name, clear_variables=True)
+                    self.generate_trial_code_block(definition_item, self._variable, self._variable_name)
                     self.l('{variable}_any_of_count{count} += 1', count=count)
                 self.l('except {}: pass', VALIDATION_EXCEPTIONS)
 
@@ -267,8 +323,7 @@ class CodeGeneratorDraft04(CodeGenerator):
             # When we know it's failing (one of means exactly once), we do not need to do another expensive try-except.
             with self.l('if {variable}_one_of_count{count} < 2:', count=count, optimize=False):
                 with self.l('try:', optimize=False):
-                    with self.trial_validation():
-                        self.generate_func_code_block(definition_item, self._variable, self._variable_name, clear_variables=True)
+                    self.generate_trial_code_block(definition_item, self._variable, self._variable_name)
                     self.l('{variable}_one_of_count{count} += 1', count=count)
                 self.l('except {}: pass', VALIDATION_EXCEPTIONS)
 
@@ -299,8 +354,7 @@ class CodeGeneratorDraft04(CodeGenerator):
         else:
             with self.l('try:', optimize=False):
                 code_len = len(self._code)
-                with self.trial_validation():
-                    self.generate_func_code_block(not_definition, self._variable, self._variable_name, clear_variables=True)
+                self.generate_trial_code_block(not_definition, self._variable, self._variable_name)
                 if len(self._code) == code_len:
                     self.l('pass')
             self.l('except {}: pass', VALIDATION_EXCEPTIONS)

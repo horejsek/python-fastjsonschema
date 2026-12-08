@@ -1,7 +1,9 @@
+import copy
 import math
 
 import pytest
 
+import fastjsonschema
 from fastjsonschema import JsonSchemaValueException, validate
 
 
@@ -82,3 +84,57 @@ def test_default_nested_non_finite_float():
     }, {})
     assert output['a']['x'] == float('inf')
     assert math.isnan(output['a']['y'][1])
+
+
+DEFAULT_IN_FAILING_BRANCH = {
+    'properties': {
+        'size': {'default': 1},
+        'kind': {'const': 'a'},
+    },
+}
+
+
+@pytest.mark.parametrize('definition, value, expected', [
+    # The first branch fails after it filled in `size`, which must not make the second
+    # branch fail on additionalProperties.
+    ({'oneOf': [
+        DEFAULT_IN_FAILING_BRANCH,
+        {'properties': {'kind': {'const': 'b'}}, 'additionalProperties': False},
+    ]}, {'kind': 'b'}, {'kind': 'b'}),
+    ({'oneOf': [
+        DEFAULT_IN_FAILING_BRANCH,
+        {'properties': {'kind': {'const': 'b'}, 'color': {'default': 'red'}}},
+    ]}, {'kind': 'b'}, {'kind': 'b', 'color': 'red'}),
+    ({'oneOf': [
+        DEFAULT_IN_FAILING_BRANCH,
+        {'properties': {'kind': {'const': 'b'}}},
+    ]}, {'kind': 'a'}, {'kind': 'a', 'size': 1}),
+    ({'anyOf': [
+        DEFAULT_IN_FAILING_BRANCH,
+        {'properties': {'kind': {'const': 'b'}}},
+    ]}, {'kind': 'b'}, {'kind': 'b'}),
+    ({'not': DEFAULT_IN_FAILING_BRANCH}, {'kind': 'b'}, {'kind': 'b'}),
+    ({'if': DEFAULT_IN_FAILING_BRANCH, 'else': {}}, {'kind': 'b'}, {'kind': 'b'}),
+    ({'if': DEFAULT_IN_FAILING_BRANCH, 'then': {}}, {'kind': 'a'}, {'kind': 'a', 'size': 1}),
+    ({'contains': DEFAULT_IN_FAILING_BRANCH}, [{'kind': 'b'}, {'kind': 'a'}], [{'kind': 'b'}, {'kind': 'a', 'size': 1}]),
+    ({'oneOf': [
+        {'items': [{'default': 0}], 'contains': {'const': 'a'}},
+        {'maxItems': 0},
+    ]}, [], []),
+    ({'oneOf': [
+        {'properties': {'nested': DEFAULT_IN_FAILING_BRANCH}},
+        {'properties': {'nested': {'properties': {'kind': {'const': 'b'}}, 'additionalProperties': False}}},
+    ]}, {'nested': {'kind': 'b'}}, {'nested': {'kind': 'b'}}),
+    ({'definitions': {'a': DEFAULT_IN_FAILING_BRANCH}, 'oneOf': [
+        {'$ref': '#/definitions/a'},
+        {'properties': {'kind': {'const': 'b'}}, 'additionalProperties': False},
+    ]}, {'kind': 'b'}, {'kind': 'b'}),
+])
+@pytest.mark.parametrize('fast_fail', [True, False])
+def test_default_of_failing_subschema_is_not_used(definition, value, expected, fast_fail):
+    definition = dict(definition, **{'$schema': 'http://json-schema.org/draft-07/schema#'})
+    assert fastjsonschema.compile(definition, fast_fail=fast_fail)(value) == expected
+    code = fastjsonschema.compile_to_code(definition, fast_fail=fast_fail)
+    namespace = {}
+    exec(code, namespace)  # pylint: disable=exec-used
+    assert namespace['validate'](copy.deepcopy(value)) == expected
