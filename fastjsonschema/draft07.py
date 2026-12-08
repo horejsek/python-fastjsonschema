@@ -75,13 +75,7 @@ class CodeGeneratorDraft07(CodeGeneratorDraft06):
         """
         with self.l('try:', optimize=False):
             code_len = len(self._code)
-            with self.trial_validation():
-                self.generate_func_code_block(
-                    self._definition['if'],
-                    self._variable,
-                    self._variable_name,
-                    clear_variables=True
-                )
+            self.generate_trial_code_block(self._definition['if'], self._variable, self._variable_name)
             if len(self._code) == code_len:
                 self.l('pass')
         with self.l('except {}:', VALIDATION_EXCEPTIONS):
