@@ -12,6 +12,7 @@
 * Fixed `minimum`, `maximum`, `exclusiveMinimum` and `exclusiveMaximum` accepting NaN
 * Fixed the `uri-template` format rejecting variable names with uppercase letters (such as `{userId}`) or dots (such as `{user.name}`) and uppercase hex digits in percent-encoding (such as `%2F`)
 * Fixed the `date`, `date-time` and `time` formats accepting non-ASCII digits (such as Bengali or fullwidth digits)
+* Fixed code from `compile_to_code` failing with `NameError: name 'Decimal' is not defined` for schemas with `format: regex`, such as the draft metaschemas
 * Optimization: `$ref` inside an array or an object does not copy all local variables to make the name for each item
 * Added support of dependentRequired and dependentSchemas from draft-2019
 * Added support of minContains and maxContains from draft-2019
