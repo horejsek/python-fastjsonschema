@@ -425,6 +425,18 @@ def repr_default(value):
     return repr(value)
 
 
+def repr_number(value):
+    """
+    Renders a number from the schema as Python source.
+
+    A ``Decimal`` stays a ``Decimal``. Written as a float literal it would be
+    rounded, and ``Decimal('0.1')`` would then be smaller than the float ``0.1``.
+    """
+    if isinstance(value, Decimal):
+        return repr(value)
+    return str(value)
+
+
 def repr_regex(regex):
     all_flags = ("A", "I", "DEBUG", "L", "M", "S", "X")
     flags = " | ".join(f"re.{f}" for f in all_flags if regex.flags & getattr(re, f))

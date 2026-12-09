@@ -1,5 +1,6 @@
 === UNRELEASED
 
+* Fixed Decimal values of `minimum`, `maximum`, `exclusiveMinimum` and `exclusiveMaximum` being rounded to a float, so `Decimal('0.1')` failed `minimum: Decimal('0.1')`
 * Fixed numeric `enum` and `const` guards rejecting matching Decimal values and treating Decimal literals as equal to booleans
 * Fixed `$` anchors preceded by an even number of backslashes in `pattern` and `patternProperties` matching before a trailing newline, and `$` inside a character class crashing compilation
 * Fixed `$` in `patternProperties` matching before a trailing newline, which also made a `pattern` with the same regex accept a trailing newline
