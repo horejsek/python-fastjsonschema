@@ -508,7 +508,7 @@ class CodeGeneratorDraft04(CodeGenerator):
                     if self._definition['additionalItems'] is False:
                         with self.l('if {variable}_len > {}:', len(items_definition)):
                             self.exc('{name} must contain only specified items', rule='items')
-                    else:
+                    elif self._definition['additionalItems'] is not True:
                         with self.l('for {variable}_x, {variable}_item in enumerate({variable}[{0}:], {0}):', len(items_definition)):
                             code_len = len(self._code)
                             self.generate_func_code_block(
