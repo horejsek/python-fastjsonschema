@@ -6,6 +6,8 @@ from .generator import VALIDATION_EXCEPTIONS
 
 
 class CodeGeneratorDraft2019(CodeGeneratorDraft07):
+    REF_SIBLINGS = True
+
     FORMAT_REGEXS = dict(CodeGeneratorDraft07.FORMAT_REGEXS, **{
         'uuid': r'^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}\Z',
         # ISO 8601 duration from RFC 3339 Appendix A
@@ -37,6 +39,24 @@ class CodeGeneratorDraft2019(CodeGeneratorDraft07):
             ('dependentSchemas', self.generate_dependent_schemas),
         ]
         self._json_keywords_to_function = OrderedDict(keywords)
+
+    def _generate_func_code_block(self, definition):
+        if isinstance(definition, bool):
+            return self.generate_boolean_schema()
+        if '$ref' in definition:
+            # Since draft 2019-09, $ref is an applicator like any other keyword,
+            # so keywords next to it apply as well.
+            self.generate_ref()
+            return 1 + self.run_generate_functions(definition)
+        return self.run_generate_functions(definition)
+
+    def _expand_refs(self, definition):
+        # Keywords next to $ref apply as well, so keep them in the definition of the exception.
+        if isinstance(definition, dict) and isinstance(definition.get('$ref'), str) and len(definition) > 1:
+            target = super()._expand_refs({'$ref': definition['$ref']})
+            siblings = super()._expand_refs({k: v for k, v in definition.items() if k != '$ref'})
+            return dict(target, **siblings) if isinstance(target, dict) else siblings
+        return super()._expand_refs(definition)
 
     def generate_dependent_required(self):
         """
