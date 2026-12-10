@@ -75,7 +75,8 @@ class CodeGeneratorDraft07(CodeGeneratorDraft06):
         """
         with self.l('try:', optimize=False):
             code_len = len(self._code)
-            with self.trial_validation():
+            # An else branch runs inside the except, where this error becomes its __context__.
+            with self.trial_validation(discard_errors='else' not in self._definition):
                 self.generate_func_code_block(
                     self._definition['if'],
                     self._variable,
