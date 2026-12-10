@@ -5,7 +5,7 @@ import re
 
 from .exceptions import JsonSchemaValueException, JsonSchemaValuesException, JsonSchemaDefinitionException
 from .indent import indent
-from .ref_resolver import DATA_KEYWORDS, RefResolver
+from .ref_resolver import SUBSCHEMA_ARRAY_KEYWORDS, SUBSCHEMA_KEYWORDS, SUBSCHEMA_MAP_KEYWORDS, RefResolver
 
 # Both mean "this subschema did not match": a subschema behind a $ref becomes its own
 # function, which reports through JsonSchemaValuesException while errors are collected.
@@ -327,14 +327,25 @@ class CodeGenerator:
         self.l(msg, *args, definition=repr_default(definition), rule=repr(rule), definition_rule=definition_rule)
 
     def _expand_refs(self, definition):
-        if isinstance(definition, list):
-            return [self._expand_refs(v) for v in definition]
         if not isinstance(definition, dict):
             return definition
         if "$ref" in definition and isinstance(definition["$ref"], str):
             with self._resolver.resolving(definition["$ref"]) as schema:
                 return schema
-        return {k: v if k in DATA_KEYWORDS else self._expand_refs(v) for k, v in definition.items()}
+        return {key: self._expand_keyword(key, item) for key, item in definition.items()}
+
+    def _expand_keyword(self, key, item):
+        """
+        Expand the refs of ``item`` when ``key`` is a keyword that holds schemas,
+        and leave it alone when it is data (see ``_subschemas``).
+        """
+        if key in SUBSCHEMA_MAP_KEYWORDS and isinstance(item, dict):
+            return {k: self._expand_refs(v) for k, v in item.items()}
+        if key in SUBSCHEMA_KEYWORDS and isinstance(item, dict):
+            return self._expand_refs(item)
+        if key in SUBSCHEMA_ARRAY_KEYWORDS and isinstance(item, list):
+            return [self._expand_refs(v) for v in item]
+        return item
 
     def _is_variable_in_scope(self, variable_name):
         """
