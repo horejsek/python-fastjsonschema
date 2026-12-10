@@ -91,7 +91,7 @@ def resolve_remote(uri: str, handlers: Mapping[str, Callable[[str], Any]]) -> An
     return result
 
 
-class RefResolver:
+class RefResolver:  # pylint: disable=too-many-instance-attributes
     """
     Resolve JSON References.
     """
@@ -104,6 +104,7 @@ class RefResolver:
         store: dict[str, Any] = {},
         cache: bool = True,
         handlers: Mapping[str, Callable[[str], Any]] = {},
+        ref_siblings: bool = False,
     ) -> None:
         """
         `base_uri` is URI of the referring document from the `schema`.
@@ -113,6 +114,9 @@ class RefResolver:
         Please notice that you can have caching problems when compiling schemas
         with colliding `$ref`. To force overwriting use `cache=False` or
         explicitly pass the `store` argument (with a brand new dictionary)
+
+        `ref_siblings` walks the schemas next to a `$ref` as well, which is needed
+        since draft 2019-09, where keywords next to `$ref` apply too.
         """
         self.base_uri = base_uri
         self.resolution_scope = base_uri
@@ -120,6 +124,7 @@ class RefResolver:
         self.store = store
         self.cache = cache
         self.handlers = handlers
+        self.ref_siblings = ref_siblings
         self._walked_uris: set[str] = set()
         self.walk(schema)
         self._walked_uris.add(normalize(base_uri) if base_uri else '')
@@ -195,6 +200,20 @@ class RefResolver:
         self.walk(schema, rewrite_refs=False)
         self._walked_uris.add(normalized)
 
+    def _walk_ref_siblings(self, node: dict[str, Any], depth: int, rewrite_refs: bool) -> None:
+        """
+        Since draft 2019-09 keywords next to $ref apply too. They belong to the resource
+        of an $id in the same node. Older drafts ignore everything next to $ref.
+        """
+        node_id = get_id(node)
+        # A fragment-only $id does not change the base URI and must not replace the document.
+        has_id = isinstance(node_id, str) and urlparse.urldefrag(node_id)[0] != ''
+        with self.in_scope(node_id) if has_id else contextlib.nullcontext():
+            if has_id:
+                self.store[normalize(self.resolution_scope)] = node
+            for item in _subschemas(node):
+                self.walk(item, depth + 1, rewrite_refs)
+
     def get_uri(self) -> str:
         return normalize(self.resolution_scope)
 
@@ -222,6 +241,8 @@ class RefResolver:
             if rewrite_refs:
                 ref = node['$ref']
                 node['$ref'] = urlparse.urljoin(self.resolution_scope, ref)
+            if self.ref_siblings:
+                self._walk_ref_siblings(node, depth, rewrite_refs)
         elif ('$id' in node or 'id' in node) and isinstance(get_id(node), str):
             with self.in_scope(get_id(node)):
                 self.store[normalize(self.resolution_scope)] = node

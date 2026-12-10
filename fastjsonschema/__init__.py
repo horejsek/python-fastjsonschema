@@ -358,8 +358,14 @@ def _factory(
     detailed_exceptions: bool = True,
     fast_fail: bool = True,
 ) -> tuple[RefResolver, CodeGeneratorDraft04]:
-    resolver = RefResolver.from_schema(definition, handlers=handlers, store={})
-    code_generator = _get_code_generator_class(definition)(
+    code_generator_class = _get_code_generator_class(definition)
+    resolver = RefResolver.from_schema(
+        definition,
+        handlers=handlers,
+        store={},
+        ref_siblings=code_generator_class.REF_SIBLINGS,
+    )
+    code_generator = code_generator_class(
         definition,
         resolver=resolver,
         formats=formats,

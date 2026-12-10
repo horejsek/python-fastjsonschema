@@ -33,6 +33,8 @@ class CodeGenerator:
     """
 
     INDENT = 4  # spaces
+    # Since draft 2019-09, keywords next to $ref apply too.
+    REF_SIBLINGS = False
 
     def __init__(self, definition, resolver=None, detailed_exceptions=True, fast_fail=True):
         self._code = []
@@ -69,7 +71,9 @@ class CodeGenerator:
         self._validation_functions_done = set()
 
         if resolver is None:
-            resolver = RefResolver.from_schema(definition, store={})
+            resolver = RefResolver.from_schema(
+                definition, store={}, ref_siblings=self.REF_SIBLINGS,
+            )
         self._resolver = resolver
 
         # add main function to `self._needed_validation_functions`
