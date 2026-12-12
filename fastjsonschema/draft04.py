@@ -376,7 +376,10 @@ class CodeGeneratorDraft04(CodeGenerator):
         if self._definition['format'] == format_name:
             if not regexp_name in self._compile_regexps:
                 self._compile_regexps[regexp_name] = re.compile(regexp)
-            with self.l('if not REGEX_PATTERNS["{}"].match({variable}):', regexp_name):
+            # A format is a property of the whole value, so the regex has to cover
+            # all of it. The built-in ones are anchored already; a custom one from
+            # `formats` does not have to be.
+            with self.l('if not REGEX_PATTERNS["{}"].fullmatch({variable}):', regexp_name):
                 self.exc('{name} must be {}', format_name, rule='format')
 
     def generate_minimum(self):
