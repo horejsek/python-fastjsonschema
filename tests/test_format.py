@@ -226,6 +226,45 @@ def test_date(asserter, value, expected):
     }, value, expected)
 
 
+exc = JsonSchemaValueException('data must be duration', value='{data}', name='data', definition='{definition}', rule='format')
+@pytest.mark.parametrize('value, expected', [
+    ('', exc),
+    ('P', exc),
+    ('PT', exc),
+    ('P1YT', exc),
+    ('P1', exc),
+    ('1Y', exc),
+    ('P1D2M', exc),
+    ('P1W1D', exc),
+    # RFC 3339 Appendix A: a component may only be followed by the next one.
+    ('P1Y2D', exc),
+    ('PT1H2S', exc),
+    ('P1Y2DT1H', exc),
+    ('P1YT1H2S', exc),
+    ('P4W', 'P4W'),
+    ('P1Y', 'P1Y'),
+    ('P1M', 'P1M'),
+    ('P1D', 'P1D'),
+    ('P1Y2M', 'P1Y2M'),
+    ('P2M3D', 'P2M3D'),
+    ('P1Y2M3D', 'P1Y2M3D'),
+    ('PT1H', 'PT1H'),
+    ('PT1M', 'PT1M'),
+    ('PT1S', 'PT1S'),
+    ('PT1H2M', 'PT1H2M'),
+    ('PT2M3S', 'PT2M3S'),
+    ('PT1H2M3S', 'PT1H2M3S'),
+    ('P1DT1S', 'P1DT1S'),
+    ('P1Y2M3DT4H5M6S', 'P1Y2M3DT4H5M6S'),
+])
+def test_duration(asserter, value, expected):
+    asserter({
+        '$schema': 'https://json-schema.org/draft/2019-09/schema',
+        'type': 'string',
+        'format': 'duration',
+    }, value, expected)
+
+
 exc = JsonSchemaValueException('data must be ipv4', value='{data}', name='data', definition='{definition}', rule='format')
 @pytest.mark.parametrize('value, expected', [
     ('', exc),
