@@ -2,7 +2,13 @@ import decimal
 
 import pytest
 
-from fastjsonschema import JsonSchemaValueException, JsonSchemaValuesException, compile, compile_to_code
+from fastjsonschema import (
+    JsonSchemaDefinitionException,
+    JsonSchemaValueException,
+    JsonSchemaValuesException,
+    compile,
+    compile_to_code,
+)
 
 
 @pytest.fixture(params=['number', 'integer'])
@@ -415,6 +421,18 @@ def test_multiple_of_preserves_precise_decimal_divisor(multiple_of_compiler, fas
     (decimal.Decimal('1E-10000'), decimal.Decimal('2.5E-10000'), False),
     (decimal.Decimal('1E+10000'), decimal.Decimal('2E+10000'), True),
     (decimal.Decimal('1E+10000'), decimal.Decimal('2.5E+10000'), False),
+    (decimal.Decimal('1E-100000000'), decimal.Decimal('2E-100000000'), True),
+    (decimal.Decimal('1E-100000000'), decimal.Decimal('2.5E-100000000'), False),
+    (decimal.Decimal('1E+100000000'), decimal.Decimal('2E+100000000'), True),
+    (decimal.Decimal('1E+100000000'), decimal.Decimal('2.5E+100000000'), False),
+    (decimal.Decimal('1E+100000000'), 5, False),
+    (decimal.Decimal('1E+100000000'), 0, True),
+    (0.1, decimal.Decimal('1E+100000000'), True),
+    (0.1, decimal.Decimal('1E-100000000'), False),
+    pytest.param(0.5, 10 ** 5000, True, id='huge-int-multiple'),
+    pytest.param(1.5, 3 * 10 ** 5000 + 1, False, id='huge-int-nonmultiple'),
+    pytest.param(decimal.Decimal('1.' + '0' * 4500 + '1'), decimal.Decimal('2.' + '0' * 4500 + '2'), True, id='huge-digits-divisor-multiple'),
+    pytest.param(decimal.Decimal('1.' + '0' * 4500 + '1'), decimal.Decimal('2.0'), False, id='huge-digits-divisor-nonmultiple'),
 ])
 def test_multiple_of_decimal_exponents_beyond_float_range(multiple_of_compiler, divisor, value, is_valid):
     validator = multiple_of_compiler({'multipleOf': divisor}, True)
@@ -423,3 +441,52 @@ def test_multiple_of_decimal_exponents_beyond_float_range(multiple_of_compiler, 
     else:
         with pytest.raises(JsonSchemaValueException):
             validator(value)
+
+
+@pytest.mark.parametrize('divisor', [2, 0.5, decimal.Decimal('0.1')])
+@pytest.mark.parametrize('value', [
+    float('nan'),
+    float('inf'),
+    float('-inf'),
+    decimal.Decimal('NaN'),
+    decimal.Decimal('sNaN'),
+    decimal.Decimal('Infinity'),
+    decimal.Decimal('-Infinity'),
+])
+@pytest.mark.parametrize('fast_fail', [True, False])
+def test_multiple_of_rejects_non_finite_values(multiple_of_compiler, divisor, value, fast_fail):
+    validator = multiple_of_compiler({'multipleOf': divisor}, fast_fail)
+    exception = JsonSchemaValueException if fast_fail else JsonSchemaValuesException
+    with pytest.raises(exception) as exc_info:
+        validator(value)
+    errors = [exc_info.value] if fast_fail else exc_info.value.errors
+    assert len(errors) == 1
+    assert errors[0].rule == 'multipleOf'
+
+
+@pytest.mark.parametrize('value', [float('nan'), float('inf'), float('-inf')])
+def test_multiple_of_non_finite_in_any_of(multiple_of_compiler, value):
+    validator = multiple_of_compiler({'anyOf': [{'multipleOf': 2}, {'type': 'number'}]}, True)
+    result = validator(value)
+    assert result is value
+
+
+@pytest.mark.parametrize('bad_divisor', [
+    0,
+    -2,
+    -0.5,
+    True,
+    False,
+    float('nan'),
+    float('inf'),
+    float('-inf'),
+    decimal.Decimal('0'),
+    decimal.Decimal('-1'),
+    decimal.Decimal('NaN'),
+    decimal.Decimal('sNaN'),
+    decimal.Decimal('Infinity'),
+    decimal.Decimal('-Infinity'),
+])
+def test_multiple_of_rejects_invalid_schema_divisor(bad_divisor):
+    with pytest.raises(JsonSchemaDefinitionException):
+        compile({'multipleOf': bad_divisor})

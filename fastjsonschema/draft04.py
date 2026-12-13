@@ -57,6 +57,56 @@ DATE_REGEX = (
 )
 
 
+_MULTIPLE_OF_HELPER_LINES = (
+    'def _is_multiple_of(value, d_mantissa, d_exp):',
+    '    if isinstance(d_mantissa, str):',
+    '        m = 0',
+    '        for ch in d_mantissa:',
+    '            m = m * 10 + (ord(ch) - 48)',
+    '        d_mantissa = m',
+    '    if isinstance(value, int):',
+    '        if value == 0:',
+    '            return True',
+    '        if d_exp <= 0:',
+    '            return (value * pow(10, -d_exp, d_mantissa)) % d_mantissa == 0',
+    '        if abs(value).bit_length() < d_exp * 3321928 // 1000000:',
+    '            return False',
+    '        return value % (d_mantissa * 10 ** d_exp) == 0',
+    '    d = value if isinstance(value, Decimal) else Decimal(str(value))',
+    '    if not d.is_finite():',
+    '        return False',
+    '    t = d.as_tuple()',
+    '    digits = t.digits',
+    '    end = len(digits)',
+    '    while end and digits[end - 1] == 0:',
+    '        end -= 1',
+    '    if not end:',
+    '        return True',
+    '    k = t.exponent + (len(digits) - end) - d_exp',
+    '    if k < 0:',
+    '        return False',
+    '    rem = 0',
+    '    for digit in digits[:end]:',
+    '        rem = (rem * 10 + digit) % d_mantissa',
+    '    return (rem * pow(10, k, d_mantissa)) % d_mantissa == 0',
+)
+
+
+def _split_decimal_divisor(value):
+    if isinstance(value, bool) or not isinstance(value, (int, float, decimal.Decimal)):
+        raise JsonSchemaDefinitionException('multipleOf must be a number')
+    dec = decimal.Decimal(value) if isinstance(value, int) else decimal.Decimal(str(value))
+    if not dec.is_finite():
+        raise JsonSchemaDefinitionException('multipleOf must be a finite number strictly greater than 0')
+    sign, digits, exp = dec.as_tuple()
+    end = len(digits)
+    while end and digits[end - 1] == 0:
+        end -= 1
+    if sign or not end:
+        raise JsonSchemaDefinitionException('multipleOf must be a number strictly greater than 0')
+    return digits[:end], exp + (len(digits) - end)
+
+
 # pylint: disable=too-many-instance-attributes,too-many-public-methods
 class CodeGeneratorDraft04(CodeGenerator):
     # pylint: disable=line-too-long
@@ -398,19 +448,21 @@ class CodeGeneratorDraft04(CodeGenerator):
                     self.exc('{name} must be smaller than or equal to {maximum}', rule='maximum')
 
     def generate_multiple_of(self):
+        multiple_of = self._definition['multipleOf']
+        digits, d_exp = _split_decimal_divisor(multiple_of)
+        mantissa_str = ''.join(str(d) for d in digits)
+        mantissa_literal = mantissa_str if len(mantissa_str) <= 4000 else repr(mantissa_str)
+        self._extra_helpers['_is_multiple_of'] = _MULTIPLE_OF_HELPER_LINES
         with self.l('if isinstance({variable}, (int, float, Decimal)) and not isinstance({variable}, bool):'):
-            if not isinstance(self._definition['multipleOf'], (int, float, decimal.Decimal)):
-                raise JsonSchemaDefinitionException('multipleOf must be a number')
             # Integer division through a float loses precision or can overflow.
-            with self.l('if isinstance({variable}, int) and isinstance({multipleOf}, int):'):
-                with self.l('if {variable} % {multipleOf} != 0:'):
+            if isinstance(multiple_of, int) and len(mantissa_str) <= 4000 and d_exp <= 4000:
+                with self.l('if isinstance({variable}, int):'):
+                    with self.l('if {variable} % {multipleOf} != 0:'):
+                        self.exc('{name} must be multiple of {multipleOf}', rule='multipleOf')
+                with self.l('elif not _is_multiple_of({variable}, {}, {}):', mantissa_literal, d_exp):
                     self.exc('{name} must be multiple of {multipleOf}', rule='multipleOf')
-            with self.l('else:'):
-                # Use decimal spellings for floats (19.01 is a multiple of 0.01),
-                # but do not divide: Decimal division rounds in the caller's context.
-                self.l('{variable}_multiple_of_numerator, {variable}_multiple_of_denominator = Decimal(str({variable})).as_integer_ratio()')
-                self.l('{variable}_multiple_of_divisor_numerator, {variable}_multiple_of_divisor_denominator = Decimal({}).as_integer_ratio()', repr(str(self._definition['multipleOf'])))
-                with self.l('if ({variable}_multiple_of_numerator * {variable}_multiple_of_divisor_denominator) % ({variable}_multiple_of_denominator * {variable}_multiple_of_divisor_numerator) != 0:'):
+            else:
+                with self.l('if not _is_multiple_of({variable}, {}, {}):', mantissa_literal, d_exp):
                     self.exc('{name} must be multiple of {multipleOf}', rule='multipleOf')
 
     def generate_min_items(self):

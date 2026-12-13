@@ -50,6 +50,7 @@ class CodeGenerator:
         self._extra_imports_objects = {
             "Decimal": Decimal,
         }
+        self._extra_helpers = OrderedDict()
 
         self._variables = {}
         self._scope_stack = []
@@ -144,6 +145,9 @@ class CodeGenerator:
             # Therefore usage of while instead of for loop.
             uri, name = self._needed_validation_functions.popitem()
             self.generate_validation_function(uri, name)
+        for helper_lines in self._extra_helpers.values():
+            self._code.append('')
+            self._code.extend(helper_lines)
 
     def generate_validation_function(self, uri, name):
         """
