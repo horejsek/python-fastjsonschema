@@ -186,3 +186,35 @@ def test_ref_inside_const_is_data():
 
     value = {'a': {'$ref': '#/definitions/string'}}
     assert validator(value) == value
+
+
+def test_id_inside_unknown_keyword_is_not_an_identifier():
+    schema = {
+        '$id': 'http://example.com/user.json',
+        'definitions': {
+            'role': {'$id': 'http://example.com/role.json', 'enum': ['viewer', 'editor']},
+        },
+        'x-ui': {
+            'sample': {'$id': 'http://example.com/role.json', 'type': 'string'},
+        },
+        'type': 'object',
+        'properties': {'role': {'$ref': 'http://example.com/role.json'}},
+    }
+
+    validator = compile(schema)
+
+    assert validator({'role': 'viewer'}) == {'role': 'viewer'}
+    with pytest.raises(JsonSchemaValueException) as exc:
+        validator({'role': 'admin'})
+    assert exc.value.rule == 'enum'
+
+
+def test_ref_inside_unknown_keyword_is_data():
+    schema = {
+        'type': 'object',
+        'x-example': {'$ref': '#/definitions/missing'},
+    }
+
+    validator = compile(schema)
+
+    assert validator({}) == {}
