@@ -186,3 +186,52 @@ def test_ref_inside_const_is_data():
 
     value = {'a': {'$ref': '#/definitions/string'}}
     assert validator(value) == value
+
+
+@pytest.mark.parametrize('first, second', [
+    ('Foo', 'foo'),
+    ('a-b', 'a_b'),
+])
+def test_refs_differing_only_in_case_or_punctuation(first, second):
+    schema = {
+        'definitions': {
+            first: {'type': 'string'},
+            second: {'type': 'integer'},
+        },
+        'properties': {
+            'a': {'$ref': '#/definitions/' + first},
+            'b': {'$ref': '#/definitions/' + second},
+        },
+    }
+
+    validator = compile(schema)
+
+    assert validator({'a': 'ok', 'b': 1}) == {'a': 'ok', 'b': 1}
+    with pytest.raises(JsonSchemaValueException) as exc:
+        validator({'b': 'not a number'})
+    assert exc.value.message == 'data.b must be integer'
+    with pytest.raises(JsonSchemaValueException) as exc:
+        validator({'a': 1})
+    assert exc.value.message == 'data.a must be string'
+
+
+def test_remote_refs_differing_only_in_case():
+    repo = {
+        'http://example.com/A.json': {'type': 'string'},
+        'http://example.com/a.json': {'type': 'integer'},
+    }
+
+    validator = compile(
+        {
+            'properties': {
+                'a': {'$ref': 'http://example.com/A.json'},
+                'b': {'$ref': 'http://example.com/a.json'},
+            },
+        },
+        handlers={'http': repo.__getitem__},
+    )
+
+    assert validator({'a': 'ok', 'b': 1}) == {'a': 'ok', 'b': 1}
+    with pytest.raises(JsonSchemaValueException) as exc:
+        validator({'b': 'not a number'})
+    assert exc.value.message == 'data.b must be integer'

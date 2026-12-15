@@ -91,6 +91,7 @@ def resolve_remote(uri: str, handlers: Mapping[str, Callable[[str], Any]]) -> An
     return result
 
 
+# pylint: disable=too-many-instance-attributes
 class RefResolver:
     """
     Resolve JSON References.
@@ -121,6 +122,7 @@ class RefResolver:
         self.cache = cache
         self.handlers = handlers
         self._walked_uris: set[str] = set()
+        self._scope_names: dict[str, str] = {}
         self.walk(schema)
         self._walked_uris.add(normalize(base_uri) if base_uri else '')
 
@@ -201,10 +203,25 @@ class RefResolver:
     def get_scope_name(self) -> str:
         """
         Get current scope and return it as a valid function name.
+
+        Every scope becomes one function in the generated module, so the name has
+        to identify the scope on its own. Lower-casing and mapping everything
+        outside ``[a-zA-Z0-9]`` to ``_`` lose information, so scopes that differ
+        only in case or in punctuation are kept apart with a counter.
         """
+        uri = self.get_uri()
+        if uri in self._scope_names:
+            return self._scope_names[uri]
         name = 'validate_' + unquote(self.resolution_scope).replace('~1', '_').replace('~0', '_').replace('"', '')
         name = re.sub(r'($[^a-zA-Z]|[^a-zA-Z0-9])', '_', name)
         name = name.lower().rstrip('_')
+        taken = set(self._scope_names.values())
+        if name in taken:
+            counter = 2
+            while '{}_{}'.format(name, counter) in taken:
+                counter += 1
+            name = '{}_{}'.format(name, counter)
+        self._scope_names[uri] = name
         return name
 
     def walk(self, node: dict[str, Any] | bool, depth: int = 0, rewrite_refs: bool = True) -> None:
