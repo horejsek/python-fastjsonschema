@@ -1,6 +1,7 @@
 === UNRELEASED
 
 * Fixed `$id` and `$ref` inside a keyword that holds no schemas (an unknown or vendor one) being treated as schema keywords: a `$ref` resolved to the data registered under a duplicate `$id` instead of to the definition declaring it, and a `$ref` key in such data had to resolve or compilation failed
+* Fixed `$` anchors in `pattern` and `patternProperties` matching before a trailing newline after a character class made only of escape sequences, such as `^[\w]+$`
 * Fixed numeric `enum` and `const` guards rejecting matching Decimal values and treating Decimal literals as equal to booleans
 * Fixed `$` anchors preceded by an even number of backslashes in `pattern` and `patternProperties` matching before a trailing newline, and `$` inside a character class crashing compilation
 * Fixed `$` in `patternProperties` matching before a trailing newline, which also made a `pattern` with the same regex accept a trailing newline
@@ -13,7 +14,10 @@
 * Fixed `minimum`, `maximum`, `exclusiveMinimum` and `exclusiveMaximum` accepting NaN
 * Fixed the `uri-template` format rejecting variable names with uppercase letters (such as `{userId}`) or dots (such as `{user.name}`) and uppercase hex digits in percent-encoding (such as `%2F`)
 * Fixed the `date`, `date-time` and `time` formats accepting non-ASCII digits (such as Bengali or fullwidth digits)
+* Fixed the `duration` format accepting components that skip the one in between, such as `P1Y2D` or `PT1H2S`
+* Fixed code from `compile_to_code` failing with `NameError: name 'Decimal' is not defined` for schemas with `format: regex`, such as the draft metaschemas
 * Optimization: `$ref` inside an array or an object does not copy all local variables to make the name for each item
+* Optimization: a failing subschema of `anyOf`, `oneOf`, `not`, `contains`, `propertyNames` or `if` without `else` does not build the error message, because the error is not used
 * Added support of dependentRequired and dependentSchemas from draft-2019
 * Added support of minContains and maxContains from draft-2019
 
