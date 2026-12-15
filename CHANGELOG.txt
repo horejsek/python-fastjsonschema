@@ -1,5 +1,6 @@
 === UNRELEASED
 
+* Fixed `$` anchors in `pattern` and `patternProperties` matching before a trailing newline after a character class made only of escape sequences, such as `^[\w]+$`
 * Fixed numeric `enum` and `const` guards rejecting matching Decimal values and treating Decimal literals as equal to booleans
 * Fixed `$` anchors preceded by an even number of backslashes in `pattern` and `patternProperties` matching before a trailing newline, and `$` inside a character class crashing compilation
 * Fixed `$` in `patternProperties` matching before a trailing newline, which also made a `pattern` with the same regex accept a trailing newline
