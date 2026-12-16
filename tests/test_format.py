@@ -187,6 +187,10 @@ exc = JsonSchemaValueException('data must be uri-template', value='{data}', name
     ('{a:0}', exc),
     ('{a b}', exc),
     ('%2G', exc),
+    # RFC 6570 erratum 6937 puts the apostrophe back into the literal set
+    ("a'b", "a'b"),
+    ("'{var}'", "'{var}'"),
+    ('a\x7fb', exc),
 ])
 def test_uri_template(asserter, value, expected):
     asserter({
