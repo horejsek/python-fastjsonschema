@@ -18,7 +18,9 @@ class CodeGeneratorDraft06(CodeGeneratorDraft04):
         'json-pointer': r'^(/(([^/~])|(~[01]))*)*\Z',
         'uri-reference': r'^(\w+:(\/?\/?))?[^#\\\s]*(#[^\\\s]*)?\Z',
         'uri-template': (
-            r'^(?:(?:[^\x00-\x20\"\'<>%\\^`{|}]|%[0-9a-fA-F]{2})|'
+            # literals: RFC 6570 section 2.1 without DEL (%x7F), and with the apostrophe (%x27)
+            # put back by erratum 6937
+            r'^(?:(?:[^\x00-\x20\x7f\"<>%\\^`{|}]|%[0-9a-fA-F]{2})|'
             r'\{[+#./;?&=,!@|]?' + URI_TEMPLATE_VARSPEC_REGEX +
             r'(?:,' + URI_TEMPLATE_VARSPEC_REGEX + r')*\})*\Z'
         ),
