@@ -321,6 +321,27 @@ def test_number_allows_decimal(asserter, value):
     }, value, value)
 
 
+@pytest.mark.parametrize('schema_version, keywords, value, valid', (
+    ('04', {'minimum': decimal.Decimal('0.1')}, decimal.Decimal('0.1'), True),
+    ('04', {'maximum': decimal.Decimal('0.3')}, decimal.Decimal('0.3'), True),
+    ('04', {'minimum': decimal.Decimal('0.3'), 'exclusiveMinimum': True}, decimal.Decimal('0.3'), False),
+    ('04', {'maximum': decimal.Decimal('0.1'), 'exclusiveMaximum': True}, decimal.Decimal('0.1'), False),
+    ('07', {'minimum': decimal.Decimal('0.1')}, decimal.Decimal('0.1'), True),
+    ('07', {'maximum': decimal.Decimal('0.3')}, decimal.Decimal('0.3'), True),
+    ('07', {'exclusiveMinimum': decimal.Decimal('0.3')}, decimal.Decimal('0.3'), False),
+    ('07', {'exclusiveMaximum': decimal.Decimal('0.1')}, decimal.Decimal('0.1'), False),
+    ('07', {'minimum': decimal.Decimal('12345678901234567890.1')}, decimal.Decimal('12345678901234567890.05'), False),
+))
+def test_decimal_bounds(schema_version, keywords, value, valid):
+    # Schema and data loaded with json.loads(..., parse_float=Decimal).
+    validator = compile({'$schema': 'http://json-schema.org/draft-{}/schema'.format(schema_version), **keywords})
+    if valid:
+        assert validator(value) == value
+    else:
+        with pytest.raises(JsonSchemaValueException):
+            validator(value)
+
+
 @pytest.mark.parametrize('schema_version', ['04', '06', '07'])
 @pytest.mark.parametrize('fast_fail', [True, False])
 @pytest.mark.parametrize('precision', [2, 28])
