@@ -20,6 +20,7 @@
 * Fixed the `duration` format accepting components that skip the one in between, such as `P1Y2D` or `PT1H2S`
 * Fixed code from `compile_to_code` failing with `NameError: name 'Decimal' is not defined` for schemas with `format: regex`, such as the draft metaschemas
 * Fixed a custom format regex passed in `formats` being matched only against the start of the value, so `{'foo': r'foo|bar'}` accepted `foobar`
+* Fixed defaults filled in by a failing `anyOf`, `oneOf`, `not`, `if` or `contains` subschema staying in the data, which could also make another subschema fail (such as one with `additionalProperties: false`)
 * Optimization: `$ref` inside an array or an object does not copy all local variables to make the name for each item
 * Optimization: a failing subschema of `anyOf`, `oneOf`, `not`, `contains`, `propertyNames` or `if` without `else` does not build the error message, because the error is not used
 * Added support of dependentRequired and dependentSchemas from draft-2019
