@@ -314,6 +314,22 @@ def test_custom_format(asserter, value, expected, custom_format):
     })
 
 
+@pytest.mark.parametrize('custom_format,value,expected', [
+    (r'[ab]+', 'ab', 'ab'),
+    (r'[ab]+', 'abc', exc),
+    (r'[ab]+', 'ab\n', exc),
+    (r'[ab]+', 'xab', exc),
+    (r'foo|bar', 'bar', 'bar'),
+    (r'foo|bar', 'foobar', exc),
+    (r'^[ab]$', 'a', 'a'),
+    (r'^[ab]$', 'a\n', exc),
+])
+def test_custom_format_matches_whole_value(asserter, custom_format, value, expected):
+    asserter({'format': 'custom-format'}, value, expected, formats={
+        'custom-format': custom_format,
+    })
+
+
 def test_custom_format_override(asserter):
     asserter({'format': 'date-time'}, 'a', 'a', formats={
         'date-time': r'^[ab]$',
