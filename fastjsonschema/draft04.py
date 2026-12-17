@@ -28,6 +28,9 @@ def _fix_pattern(pattern: str) -> str:
         elif char == '\\':
             result.append(char)
             escaped = True
+            # The escape is a member of the class, so a `]` right after it closes
+            # the class instead of being a literal first member.
+            class_first = False
         elif in_class:
             result.append(char)
             if class_first:
@@ -361,7 +364,8 @@ class CodeGeneratorDraft04(CodeGenerator):
                 self._generate_format(format_, format_ + '_re_pattern', format_regex)
             # Format regex is used only in meta schemas.
             elif format_ == 'regex':
-                self._extra_imports_lines = ['import re']
+                if 'import re' not in self._extra_imports_lines:
+                    self._extra_imports_lines.append('import re')
                 with self.l('try:', optimize=False):
                     self.l('re.compile({variable})')
                 with self.l('except Exception:'):
@@ -372,7 +376,10 @@ class CodeGeneratorDraft04(CodeGenerator):
         if self._definition['format'] == format_name:
             if not regexp_name in self._compile_regexps:
                 self._compile_regexps[regexp_name] = re.compile(regexp)
-            with self.l('if not REGEX_PATTERNS["{}"].match({variable}):', regexp_name):
+            # A format is a property of the whole value, so the regex has to cover
+            # all of it. The built-in ones are anchored already; a custom one from
+            # `formats` does not have to be.
+            with self.l('if not REGEX_PATTERNS["{}"].fullmatch({variable}):', regexp_name):
                 self.exc('{name} must be {}', format_name, rule='format')
 
     def generate_minimum(self):
@@ -508,7 +515,7 @@ class CodeGeneratorDraft04(CodeGenerator):
                     if self._definition['additionalItems'] is False:
                         with self.l('if {variable}_len > {}:', len(items_definition)):
                             self.exc('{name} must contain only specified items', rule='items')
-                    else:
+                    elif self._definition['additionalItems'] is not True:
                         with self.l('for {variable}_x, {variable}_item in enumerate({variable}[{0}:], {0}):', len(items_definition)):
                             code_len = len(self._code)
                             self.generate_func_code_block(

@@ -22,7 +22,10 @@ from .exceptions import JsonSchemaDefinitionException
 MAX_SCHEMA_WALK_DEPTH = min(500, sys.getrecursionlimit() // 2)
 SUBSCHEMA_ARRAY_KEYWORDS = ('allOf', 'anyOf', 'oneOf', 'items')
 SUBSCHEMA_MAP_KEYWORDS = ('properties', 'patternProperties', 'definitions', '$defs', 'dependencies', 'dependentSchemas')
-DATA_KEYWORDS = ('const', 'default', 'enum', 'examples')
+SUBSCHEMA_KEYWORDS = (
+    'additionalItems', 'additionalProperties', 'contains', 'contentSchema', 'else', 'if', 'items',
+    'not', 'propertyNames', 'then', 'unevaluatedItems', 'unevaluatedProperties',
+)
 
 
 def get_id(schema: dict[str, Any]) -> str:
@@ -33,14 +36,19 @@ def get_id(schema: dict[str, Any]) -> str:
 
 
 def _subschemas(node: dict[str, Any]) -> Iterator[dict[str, Any]]:
+    """
+    Yield the subschemas of ``node``.
+
+    Only the keywords that hold schemas are followed. The value of any other
+    keyword is data, so an ``$id`` or a ``$ref`` in it is a plain property name
+    and must not be resolved.
+    """
     for key, item in node.items():
-        if key in DATA_KEYWORDS:
-            continue
         if key in SUBSCHEMA_MAP_KEYWORDS and isinstance(item, dict):
             yield from (sub for sub in item.values() if isinstance(sub, dict))
-        elif isinstance(item, dict):
+        elif key in SUBSCHEMA_KEYWORDS and isinstance(item, dict):
             yield item
-        elif isinstance(item, list) and key in SUBSCHEMA_ARRAY_KEYWORDS:
+        elif key in SUBSCHEMA_ARRAY_KEYWORDS and isinstance(item, list):
             yield from (sub for sub in item if isinstance(sub, dict))
 
 

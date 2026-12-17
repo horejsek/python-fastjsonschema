@@ -250,8 +250,9 @@ def compile(
         })
 
     Also, you can pass mapping for custom formats. Key is the name of your
-    formatter and value can be regular expression, which will be compiled or
-    callback returning `bool` (or you can raise your own exception).
+    formatter and value can be regular expression, which will be compiled and
+    has to match the whole value, or callback returning `bool` (or you can raise
+    your own exception).
 
     .. code-block:: python
 
