@@ -187,6 +187,10 @@ exc = JsonSchemaValueException('data must be uri-template', value='{data}', name
     ('{a:0}', exc),
     ('{a b}', exc),
     ('%2G', exc),
+    # RFC 6570 erratum 6937 puts the apostrophe back into the literal set
+    ("a'b", "a'b"),
+    ("'{var}'", "'{var}'"),
+    ('a\x7fb', exc),
 ])
 def test_uri_template(asserter, value, expected):
     asserter({
@@ -309,6 +313,22 @@ exc = JsonSchemaValueException('data must be custom-format', value='{data}', nam
     ('c', exc, lambda value: value in ('a', 'b')),
 ])
 def test_custom_format(asserter, value, expected, custom_format):
+    asserter({'format': 'custom-format'}, value, expected, formats={
+        'custom-format': custom_format,
+    })
+
+
+@pytest.mark.parametrize('custom_format,value,expected', [
+    (r'[ab]+', 'ab', 'ab'),
+    (r'[ab]+', 'abc', exc),
+    (r'[ab]+', 'ab\n', exc),
+    (r'[ab]+', 'xab', exc),
+    (r'foo|bar', 'bar', 'bar'),
+    (r'foo|bar', 'foobar', exc),
+    (r'^[ab]$', 'a', 'a'),
+    (r'^[ab]$', 'a\n', exc),
+])
+def test_custom_format_matches_whole_value(asserter, custom_format, value, expected):
     asserter({'format': 'custom-format'}, value, expected, formats={
         'custom-format': custom_format,
     })

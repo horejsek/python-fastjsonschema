@@ -3,7 +3,7 @@ import decimal
 import re
 
 from .exceptions import JsonSchemaDefinitionException
-from .generator import VALIDATION_EXCEPTIONS, CodeGenerator, enforce_list, repr_default
+from .generator import VALIDATION_EXCEPTIONS, CodeGenerator, enforce_list, repr_default, repr_number
 from .ref_resolver import _subschemas
 
 
@@ -430,29 +430,34 @@ class CodeGeneratorDraft04(CodeGenerator):
         if self._definition['format'] == format_name:
             if not regexp_name in self._compile_regexps:
                 self._compile_regexps[regexp_name] = re.compile(regexp)
-            with self.l('if not REGEX_PATTERNS["{}"].match({variable}):', regexp_name):
+            # A format is a property of the whole value, so the regex has to cover
+            # all of it. The built-in ones are anchored already; a custom one from
+            # `formats` does not have to be.
+            with self.l('if not REGEX_PATTERNS["{}"].fullmatch({variable}):', regexp_name):
                 self.exc('{name} must be {}', format_name, rule='format')
 
     def generate_minimum(self):
         with self.l('if isinstance({variable}, (int, float, Decimal)) and not isinstance({variable}, bool):'):
             if not isinstance(self._definition['minimum'], (int, float, decimal.Decimal)):
                 raise JsonSchemaDefinitionException('minimum must be a number')
+            minimum = repr_number(self._definition['minimum'])
             if self._definition.get('exclusiveMinimum', False):
-                with self.l('if not {variable} > {minimum}:'):
+                with self.l('if not {variable} > {}:', minimum):
                     self.exc('{name} must be bigger than {minimum}', rule='minimum')
             else:
-                with self.l('if not {variable} >= {minimum}:'):
+                with self.l('if not {variable} >= {}:', minimum):
                     self.exc('{name} must be bigger than or equal to {minimum}', rule='minimum')
 
     def generate_maximum(self):
         with self.l('if isinstance({variable}, (int, float, Decimal)) and not isinstance({variable}, bool):'):
             if not isinstance(self._definition['maximum'], (int, float, decimal.Decimal)):
                 raise JsonSchemaDefinitionException('maximum must be a number')
+            maximum = repr_number(self._definition['maximum'])
             if self._definition.get('exclusiveMaximum', False):
-                with self.l('if not {variable} < {maximum}:'):
+                with self.l('if not {variable} < {}:', maximum):
                     self.exc('{name} must be smaller than {maximum}', rule='maximum')
             else:
-                with self.l('if not {variable} <= {maximum}:'):
+                with self.l('if not {variable} <= {}:', maximum):
                     self.exc('{name} must be smaller than or equal to {maximum}', rule='maximum')
 
     def generate_multiple_of(self):

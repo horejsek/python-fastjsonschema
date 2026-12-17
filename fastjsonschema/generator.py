@@ -33,6 +33,8 @@ class CodeGenerator:
     """
 
     INDENT = 4  # spaces
+    # Since draft 2019-09, keywords next to $ref apply too.
+    REF_SIBLINGS = False
 
     def __init__(self, definition, resolver=None, detailed_exceptions=True, fast_fail=True):
         self._code = []
@@ -70,7 +72,9 @@ class CodeGenerator:
         self._validation_functions_done = set()
 
         if resolver is None:
-            resolver = RefResolver.from_schema(definition, store={})
+            resolver = RefResolver.from_schema(
+                definition, store={}, ref_siblings=self.REF_SIBLINGS,
+            )
         self._resolver = resolver
 
         # add main function to `self._needed_validation_functions`
@@ -441,6 +445,18 @@ def repr_default(value):
             '{}: {}'.format(repr_default(k), repr_default(v)) for k, v in value.items()
         ) + '}'
     return repr(value)
+
+
+def repr_number(value):
+    """
+    Renders a number from the schema as Python source.
+
+    A ``Decimal`` stays a ``Decimal``. Written as a float literal it would be
+    rounded, and ``Decimal('0.1')`` would then be smaller than the float ``0.1``.
+    """
+    if isinstance(value, Decimal):
+        return repr(value)
+    return str(value)
 
 
 def repr_regex(regex):

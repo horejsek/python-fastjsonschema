@@ -250,8 +250,9 @@ def compile(
         })
 
     Also, you can pass mapping for custom formats. Key is the name of your
-    formatter and value can be regular expression, which will be compiled or
-    callback returning `bool` (or you can raise your own exception).
+    formatter and value can be regular expression, which will be compiled and
+    has to match the whole value, or callback returning `bool` (or you can raise
+    your own exception).
 
     .. code-block:: python
 
@@ -358,8 +359,14 @@ def _factory(
     detailed_exceptions: bool = True,
     fast_fail: bool = True,
 ) -> tuple[RefResolver, CodeGeneratorDraft04]:
-    resolver = RefResolver.from_schema(definition, handlers=handlers, store={})
-    code_generator = _get_code_generator_class(definition)(
+    code_generator_class = _get_code_generator_class(definition)
+    resolver = RefResolver.from_schema(
+        definition,
+        handlers=handlers,
+        store={},
+        ref_siblings=code_generator_class.REF_SIBLINGS,
+    )
+    code_generator = code_generator_class(
         definition,
         resolver=resolver,
         formats=formats,
