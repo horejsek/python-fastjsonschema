@@ -343,3 +343,54 @@ def test_custom_format_override(asserter):
 def test_disable_formats(asserter):
     asserter({'format': 'date-time'}, 'bla', 'bla', use_formats=False)
 
+
+@pytest.mark.parametrize('pattern_first', [True, False])
+@pytest.mark.parametrize('format_, good_value, bad_value', [
+    ('ipv4', '127.0.0.1', 'ipv4_re_pattern-x'),
+    ('date', '2020-01-01', 'date_re_pattern-x'),
+])
+def test_pattern_does_not_take_over_format_regex(format_, good_value, bad_value, pattern_first):
+    note = ('note', {'type': 'string', 'pattern': format_ + '_re_pattern'})
+    value = ('value', {'type': 'string', 'format': format_})
+    validator = compile({
+        '$schema': 'http://json-schema.org/draft-07/schema',
+        'properties': dict([note, value] if pattern_first else [value, note]),
+    })
+
+    assert validator({'value': good_value}) == {'value': good_value}
+    with pytest.raises(JsonSchemaValueException) as exc_info:
+        validator({'value': bad_value})
+    assert exc_info.value.rule == 'format'
+
+    assert validator({'note': format_ + '_re_pattern'}) == {'note': format_ + '_re_pattern'}
+    with pytest.raises(JsonSchemaValueException) as exc_info:
+        validator({'note': 'nope'})
+    assert exc_info.value.rule == 'pattern'
+
+
+def test_pattern_properties_does_not_take_over_format_regex():
+    validator = compile({
+        '$schema': 'http://json-schema.org/draft-07/schema',
+        'patternProperties': {'date_re_pattern': {'type': 'integer'}},
+        'properties': {'when': {'type': 'string', 'format': 'date'}},
+    })
+
+    assert validator({'when': '2020-01-01'}) == {'when': '2020-01-01'}
+    with pytest.raises(JsonSchemaValueException) as exc_info:
+        validator({'when': 'date_re_pattern-x'})
+    assert exc_info.value.rule == 'format'
+
+
+def test_pattern_does_not_take_over_custom_format_regex():
+    validator = compile({
+        '$schema': 'http://json-schema.org/draft-07/schema',
+        'properties': {
+            'note': {'type': 'string', 'pattern': 'acct_re_pattern'},
+            'value': {'type': 'string', 'format': 'acct'},
+        },
+    }, formats={'acct': r'^[0-9]{8}\Z'})
+
+    assert validator({'value': '12345678'}) == {'value': '12345678'}
+    with pytest.raises(JsonSchemaValueException) as exc_info:
+        validator({'value': 'acct_re_pattern'})
+    assert exc_info.value.rule == 'format'
