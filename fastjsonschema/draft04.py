@@ -68,7 +68,12 @@ class CodeGeneratorDraft04(CodeGenerator):
     # vs. 9 ms with a regex! Other modules are also ineffective or not available in standard
     # library. Some regexps are not 100% precise but good enough, fast and without dependencies.
     FORMAT_REGEXS = {
-        'date-time': r'^(?:' + DATE_REGEX + r')(t|T)(?:[01][0-9]|2[0-3]):[0-5][0-9]:(?:[0-5][0-9]|60)(?:\.[0-9]+)?(?:[+-](?:[01][0-9]|2[0-3]):[0-5][0-9]|[+-](?:[01][0-9]|2[0-3])[0-5][0-9]|z|Z)\Z',
+        'date-time': (
+            r'^(?:' + DATE_REGEX + r')[tT]'
+            r'(?P<hour>[01][0-9]|2[0-3]):(?P<minute>[0-5][0-9]):(?P<second>[0-5][0-9]|60)'
+            r'(?:\.[0-9]+)?'
+            r'(?:(?P<tz_sign>[+-])(?P<tz_hour>[01][0-9]|2[0-3]):?(?P<tz_minute>[0-5][0-9])|[zZ])\Z'
+        ),
         'email': r'^[^@.]+(?:\.[^@.]+)*@(?=[^@][^@.]*\.[^@])[^@]+\Z',
         'hostname': r'^(([a-zA-Z0-9]|[a-zA-Z0-9][a-zA-Z0-9\-]{0,61}[a-zA-Z0-9])\.)*([A-Za-z0-9]|[A-Za-z0-9][A-Za-z0-9\-]{0,61}[A-Za-z0-9])\Z',
         'ipv4': r'^((25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])\.){3}(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])\Z',
@@ -361,7 +366,12 @@ class CodeGeneratorDraft04(CodeGenerator):
                         self.exc('{name} must be {}', format_, rule='format')
             elif format_ in self.FORMAT_REGEXS:
                 format_regex = self.FORMAT_REGEXS[format_]
-                self._generate_format(format_, format_ + '_re_pattern', format_regex)
+                self._generate_format(
+                    format_,
+                    format_ + '_re_pattern',
+                    format_regex,
+                    check_leap_second=format_ in ('date-time', 'time'),
+                )
             # Format regex is used only in meta schemas.
             elif format_ == 'regex':
                 if 'import re' not in self._extra_imports_lines:
@@ -372,15 +382,27 @@ class CodeGeneratorDraft04(CodeGenerator):
                     self.exc('{name} must be a valid regex', rule='format')
 
 
-    def _generate_format(self, format_name, regexp_name, regexp):
+    def _generate_format(self, format_name, regexp_name, regexp, check_leap_second=False):
         if self._definition['format'] == format_name:
             if not regexp_name in self._compile_regexps:
                 self._compile_regexps[regexp_name] = re.compile(regexp)
             # A format is a property of the whole value, so the regex has to cover
             # all of it. The built-in ones are anchored already; a custom one from
             # `formats` does not have to be.
-            with self.l('if not REGEX_PATTERNS["{}"].fullmatch({variable}):', regexp_name):
-                self.exc('{name} must be {}', format_name, rule='format')
+            if check_leap_second:
+                self.l('{variable}_match = REGEX_PATTERNS["{}"].fullmatch({variable})', regexp_name)
+                with self.l('if not {variable}_match:'):
+                    self.exc('{name} must be {}', format_name, rule='format')
+                with self.l('elif {variable}_match.group("second") == "60":'):
+                    self.l('{variable}_utc_minutes = int({variable}_match.group("hour")) * 60 + int({variable}_match.group("minute"))')
+                    with self.l('if {variable}_match.group("tz_sign"):'):
+                        self.l('{variable}_offset = int({variable}_match.group("tz_hour")) * 60 + int({variable}_match.group("tz_minute"))')
+                        self.l('{variable}_utc_minutes = ({variable}_utc_minutes - {variable}_offset if {variable}_match.group("tz_sign") == "+" else {variable}_utc_minutes + {variable}_offset) % 1440')
+                    with self.l('if {variable}_utc_minutes != 1439:'):
+                        self.exc('{name} must be {}', format_name, rule='format')
+            else:
+                with self.l('if not REGEX_PATTERNS["{}"].fullmatch({variable}):', regexp_name):
+                    self.exc('{name} must be {}', format_name, rule='format')
 
     def generate_minimum(self):
         with self.l('if isinstance({variable}, (int, float, Decimal)) and not isinstance({variable}, bool):'):
