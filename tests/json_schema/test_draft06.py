@@ -11,7 +11,6 @@ def pytest_generate_tests(metafunc):
             # Optional.
             'ecmascript-regex.json',
             'float-overflow.json',
-            'date-time.json',
         ],
     )
     metafunc.parametrize(['schema_version', 'schema', 'data', 'is_valid'], param_values, ids=param_ids)

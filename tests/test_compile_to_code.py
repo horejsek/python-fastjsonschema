@@ -142,3 +142,15 @@ def test_compile_to_code_regex_format_keeps_other_imports(tmp_path, monkeypatch)
     with pytest.raises(JsonSchemaValueException) as exc:
         validate({'pattern': '^a+$', 'minimum': 'one'})
     assert exc.value.message == "data.minimum must be number"
+
+def test_compile_to_code_datetime_leap_second(tmp_path, monkeypatch):
+    code = compile_to_code({'type': 'string', 'format': 'date-time'})
+    (tmp_path / "schema_6.py").write_text(code, encoding="utf-8")
+    with monkeypatch.context() as m:
+        m.syspath_prepend(tmp_path)
+        from schema_6 import validate
+
+    assert validate('1998-12-31T23:59:60Z') == '1998-12-31T23:59:60Z'
+    assert validate('1990-12-31T15:59:60-08:00') == '1990-12-31T15:59:60-08:00'
+    with pytest.raises(JsonSchemaValueException):
+        validate('1998-12-31T23:58:60Z')
