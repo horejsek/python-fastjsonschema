@@ -1,5 +1,6 @@
 === UNRELEASED
 
+* Fixed the `date-time` and `time` formats accepting a leap second (`:60`) outside `23:59` UTC (such as `1998-12-31T23:58:60Z` or `23:59:60+01:00`)
 * Fixed keywords next to `$ref` being ignored in draft 2019-09 (also the default when `$schema` is missing), and `$id` in subschemas next to `$ref` (such as in `$defs`) not being found
 * Fixed the `uri-template` format rejecting an apostrophe in a literal (allowed by RFC 6570 erratum 6937, as in the spec's own `'{var}'` example) and accepting DEL (U+007F) in a literal
 * Fixed `$id` and `$ref` inside a keyword that holds no schemas (an unknown or vendor one) being treated as schema keywords: a `$ref` resolved to the data registered under a duplicate `$id` instead of to the definition declaring it, and a `$ref` key in such data had to resolve or compilation failed

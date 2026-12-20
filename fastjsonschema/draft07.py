@@ -31,7 +31,7 @@ class CodeGeneratorDraft07(CodeGeneratorDraft06):
         'time': (
             r'^(?P<hour>[01]?[0-9]|2[0-3]):(?P<minute>[0-5]?[0-9])'
             r'(?::(?P<second>[0-5]?[0-9]|60)(?:\.(?P<microsecond>[0-9]{1,6}))?'
-            r'([zZ]|[+-](?:[01][0-9]|2[0-3]):[0-5][0-9])?)?\Z'
+            r'(?:(?P<tz_sign>[+-])(?P<tz_hour>[01][0-9]|2[0-3]):(?P<tz_minute>[0-5][0-9])|[zZ])?)?\Z'
         ),
     })
 
