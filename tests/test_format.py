@@ -170,6 +170,26 @@ def test_time(asserter, value, expected):
     }, value, expected)
 
 
+@pytest.mark.parametrize('draft, format_', [('04', 'uri'), ('07', 'iri')])
+@pytest.mark.parametrize('value, valid', [
+    ('git+ssh://example.org/repo', True),
+    ('chrome-extension://example/path', True),
+    ('org.example.app:/callback', True),
+    ('H2:resource', True),
+    ('1abc:resource', False),
+    ('my_app:resource', False),
+    ('éxample:resource', False),
+])
+def test_uri_and_iri_scheme(asserter, draft, format_, value, valid):
+    expected = value if valid else JsonSchemaValueException(
+        'data must be ' + format_, value='{data}', name='data', definition='{definition}', rule='format',
+    )
+    asserter({
+        '$schema': 'http://json-schema.org/draft-{}/schema'.format(draft),
+        'format': format_,
+    }, value, expected)
+
+
 exc = JsonSchemaValueException('data must be uri-template', value='{data}', name='data', definition='{definition}', rule='format')
 @pytest.mark.parametrize('value, expected', [
     ('', ''),
