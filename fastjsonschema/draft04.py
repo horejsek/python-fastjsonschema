@@ -16,6 +16,14 @@ JSON_TYPE_TO_PYTHON_TYPE = {
 }
 
 
+# REGEX_PATTERNS holds the regexes of `pattern`, `patternProperties` and `format`
+# side by side, so the two kinds of entry are prefixed to keep them in separate key
+# spaces. A `pattern` is written by the schema and a format name is not, so without
+# the prefixes a pattern could take over the entry a format reads.
+PATTERN_REGEX_PREFIX = 'pattern:'
+FORMAT_REGEX_PREFIX = 'format:'
+
+
 def _fix_pattern(pattern: str) -> str:
     result = []
     escaped = False
@@ -331,8 +339,9 @@ class CodeGeneratorDraft04(CodeGenerator):
             pattern = self._definition['pattern']
             safe_pattern = self.e(pattern)
             end_of_string_fixed_pattern = _fix_pattern(pattern)
-            self._compile_regexps[pattern] = re.compile(end_of_string_fixed_pattern)
-            with self.l('if not REGEX_PATTERNS[{}].search({variable}):', repr(pattern)):
+            regex_name = PATTERN_REGEX_PREFIX + pattern
+            self._compile_regexps[regex_name] = re.compile(end_of_string_fixed_pattern)
+            with self.l('if not REGEX_PATTERNS[{}].search({variable}):', repr(regex_name)):
                 self.exc('{name} must match pattern {}', safe_pattern, rule='pattern')
 
     def generate_format(self):
@@ -355,13 +364,13 @@ class CodeGeneratorDraft04(CodeGenerator):
             if format_ in self._custom_formats:
                 custom_format = self._custom_formats[format_]
                 if isinstance(custom_format, str):
-                    self._generate_format(format_, format_ + '_re_pattern', custom_format)
+                    self._generate_format(format_, FORMAT_REGEX_PREFIX + format_, custom_format)
                 else:
                     with self.l('if not custom_formats["{}"]({variable}):', format_):
                         self.exc('{name} must be {}', format_, rule='format')
             elif format_ in self.FORMAT_REGEXS:
                 format_regex = self.FORMAT_REGEXS[format_]
-                self._generate_format(format_, format_ + '_re_pattern', format_regex)
+                self._generate_format(format_, FORMAT_REGEX_PREFIX + format_, format_regex)
             # Format regex is used only in meta schemas.
             elif format_ == 'regex':
                 if 'import re' not in self._extra_imports_lines:
@@ -379,7 +388,7 @@ class CodeGeneratorDraft04(CodeGenerator):
             # A format is a property of the whole value, so the regex has to cover
             # all of it. The built-in ones are anchored already; a custom one from
             # `formats` does not have to be.
-            with self.l('if not REGEX_PATTERNS["{}"].fullmatch({variable}):', regexp_name):
+            with self.l('if not REGEX_PATTERNS[{}].fullmatch({variable}):', repr(regexp_name)):
                 self.exc('{name} must be {}', format_name, rule='format')
 
     def generate_minimum(self):
@@ -634,10 +643,10 @@ class CodeGeneratorDraft04(CodeGenerator):
                 return
             for pattern, definition in pattern_prop_definition.items():
                 end_of_string_fixed_pattern = _fix_pattern(pattern)
-                self._compile_regexps[pattern] = re.compile(end_of_string_fixed_pattern)
+                self._compile_regexps[PATTERN_REGEX_PREFIX + pattern] = re.compile(end_of_string_fixed_pattern)
             with self.l('for {variable}_key, {variable}_val in {variable}.items():'):
                 for pattern, definition in self._definition['patternProperties'].items():
-                    with self.l('if REGEX_PATTERNS[{}].search({variable}_key):', repr(pattern)):
+                    with self.l('if REGEX_PATTERNS[{}].search({variable}_key):', repr(PATTERN_REGEX_PREFIX + pattern)):
                         with self.l('if {variable}_key in {variable}_keys:'):
                             self.l('{variable}_keys.remove({variable}_key)')
                         self.generate_func_code_block(
