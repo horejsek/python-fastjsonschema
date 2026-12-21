@@ -65,6 +65,10 @@ def test_min_items(asserter, value, expected):
     ([[1, 2], [1, 2]], JsonSchemaValueException('data must contain unique items', value='{data}', name='data', definition='{definition}', rule='uniqueItems')),
     ([{'a': {'b': {'c': [1, 2]}}}, {'a': {'b': {'c': [1, 2]}}}], JsonSchemaValueException('data must contain unique items', value='{data}', name='data', definition='{definition}', rule='uniqueItems')),
     ([{'a': {'b': {'c': [2, 1]}}}, {'a': {'b': {'c': [1, 2]}}}], [{'a': {'b': {'c': [2, 1]}}}, {'a': {'b': {'c': [1, 2]}}}]),
+    ([({'a': 1},), ({'a': 1},)], JsonSchemaValueException('data must contain unique items', value='{data}', name='data', definition='{definition}', rule='uniqueItems')),
+    ([([1],), ([1],)], JsonSchemaValueException('data must contain unique items', value='{data}', name='data', definition='{definition}', rule='uniqueItems')),
+    ([({'a': 1},), ({'b': 2},)], [({'a': 1},), ({'b': 2},)]),
+    ([([1],), ([2],)], [([1],), ([2],)]),
 ])
 def test_unique_items(asserter, value, expected):
     asserter({
@@ -174,6 +178,28 @@ def test_different_items_without_additional_items(asserter, value, expected):
             {'type': 'string'},
         ],
         'additionalItems': False,
+    }, value, expected)
+
+
+@pytest.mark.parametrize('schema_version', [
+    'http://json-schema.org/draft-04/schema',
+    'http://json-schema.org/draft-06/schema',
+    'http://json-schema.org/draft-07/schema',
+])
+@pytest.mark.parametrize('value, expected', [
+    ([], []),
+    ([1], [1]),
+    ([1, 'a'], [1, 'a']),
+    (['a'], JsonSchemaValueException('data[0] must be number', value='a', name='data[0]', definition={'type': 'number'}, rule='type')),
+])
+def test_different_items_with_additional_items_true(asserter, schema_version, value, expected):
+    asserter({
+        '$schema': schema_version,
+        'type': 'array',
+        'items': [
+            {'type': 'number'},
+        ],
+        'additionalItems': True,
     }, value, expected)
 
 

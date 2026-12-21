@@ -187,6 +187,10 @@ exc = JsonSchemaValueException('data must be uri-template', value='{data}', name
     ('{a:0}', exc),
     ('{a b}', exc),
     ('%2G', exc),
+    # RFC 6570 erratum 6937 puts the apostrophe back into the literal set
+    ("a'b", "a'b"),
+    ("'{var}'", "'{var}'"),
+    ('a\x7fb', exc),
 ])
 def test_uri_template(asserter, value, expected):
     asserter({
@@ -223,6 +227,45 @@ def test_date(asserter, value, expected):
     asserter({
         '$schema': 'http://json-schema.org/draft-07/schema',
         'format': 'date',
+    }, value, expected)
+
+
+exc = JsonSchemaValueException('data must be duration', value='{data}', name='data', definition='{definition}', rule='format')
+@pytest.mark.parametrize('value, expected', [
+    ('', exc),
+    ('P', exc),
+    ('PT', exc),
+    ('P1YT', exc),
+    ('P1', exc),
+    ('1Y', exc),
+    ('P1D2M', exc),
+    ('P1W1D', exc),
+    # RFC 3339 Appendix A: a component may only be followed by the next one.
+    ('P1Y2D', exc),
+    ('PT1H2S', exc),
+    ('P1Y2DT1H', exc),
+    ('P1YT1H2S', exc),
+    ('P4W', 'P4W'),
+    ('P1Y', 'P1Y'),
+    ('P1M', 'P1M'),
+    ('P1D', 'P1D'),
+    ('P1Y2M', 'P1Y2M'),
+    ('P2M3D', 'P2M3D'),
+    ('P1Y2M3D', 'P1Y2M3D'),
+    ('PT1H', 'PT1H'),
+    ('PT1M', 'PT1M'),
+    ('PT1S', 'PT1S'),
+    ('PT1H2M', 'PT1H2M'),
+    ('PT2M3S', 'PT2M3S'),
+    ('PT1H2M3S', 'PT1H2M3S'),
+    ('P1DT1S', 'P1DT1S'),
+    ('P1Y2M3DT4H5M6S', 'P1Y2M3DT4H5M6S'),
+])
+def test_duration(asserter, value, expected):
+    asserter({
+        '$schema': 'https://json-schema.org/draft/2019-09/schema',
+        'type': 'string',
+        'format': 'duration',
     }, value, expected)
 
 
@@ -270,6 +313,22 @@ exc = JsonSchemaValueException('data must be custom-format', value='{data}', nam
     ('c', exc, lambda value: value in ('a', 'b')),
 ])
 def test_custom_format(asserter, value, expected, custom_format):
+    asserter({'format': 'custom-format'}, value, expected, formats={
+        'custom-format': custom_format,
+    })
+
+
+@pytest.mark.parametrize('custom_format,value,expected', [
+    (r'[ab]+', 'ab', 'ab'),
+    (r'[ab]+', 'abc', exc),
+    (r'[ab]+', 'ab\n', exc),
+    (r'[ab]+', 'xab', exc),
+    (r'foo|bar', 'bar', 'bar'),
+    (r'foo|bar', 'foobar', exc),
+    (r'^[ab]$', 'a', 'a'),
+    (r'^[ab]$', 'a\n', exc),
+])
+def test_custom_format_matches_whole_value(asserter, custom_format, value, expected):
     asserter({'format': 'custom-format'}, value, expected, formats={
         'custom-format': custom_format,
     })

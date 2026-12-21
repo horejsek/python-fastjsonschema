@@ -5,7 +5,7 @@ import re
 
 from .exceptions import JsonSchemaValueException, JsonSchemaValuesException, JsonSchemaDefinitionException
 from .indent import indent
-from .ref_resolver import DATA_KEYWORDS, RefResolver
+from .ref_resolver import SUBSCHEMA_ARRAY_KEYWORDS, SUBSCHEMA_KEYWORDS, SUBSCHEMA_MAP_KEYWORDS, RefResolver
 
 # Both mean "this subschema did not match": a subschema behind a $ref becomes its own
 # function, which reports through JsonSchemaValuesException while errors are collected.
@@ -33,6 +33,8 @@ class CodeGenerator:
     """
 
     INDENT = 4  # spaces
+    # Since draft 2019-09, keywords next to $ref apply too.
+    REF_SIBLINGS = False
 
     def __init__(self, definition, resolver=None, detailed_exceptions=True, fast_fail=True):
         self._code = []
@@ -40,6 +42,7 @@ class CodeGenerator:
         self._custom_formats = {}
         self._detailed_exceptions = detailed_exceptions
         self._fast_fail = fast_fail
+        self._discard_errors = False
 
         # Any extra library should be here to be imported only once.
         # Lines are imports to be printed in the file and objects
@@ -50,7 +53,6 @@ class CodeGenerator:
         self._extra_imports_objects = {
             "Decimal": Decimal,
         }
-        self._extra_helpers = OrderedDict()
 
         self._variables = {}
         self._scope_stack = []
@@ -70,7 +72,9 @@ class CodeGenerator:
         self._validation_functions_done = set()
 
         if resolver is None:
-            resolver = RefResolver.from_schema(definition, store={})
+            resolver = RefResolver.from_schema(
+                definition, store={}, ref_siblings=self.REF_SIBLINGS,
+            )
         self._resolver = resolver
 
         # add main function to `self._needed_validation_functions`
@@ -145,9 +149,6 @@ class CodeGenerator:
             # Therefore usage of while instead of for loop.
             uri, name = self._needed_validation_functions.popitem()
             self.generate_validation_function(uri, name)
-        for helper_lines in self._extra_helpers.values():
-            self._code.append('')
-            self._code.extend(helper_lines)
 
     def generate_validation_function(self, uri, name):
         """
@@ -185,17 +186,20 @@ class CodeGenerator:
         return count
 
     @contextmanager
-    def trial_validation(self):
+    def trial_validation(self, discard_errors=True):
         """
         Subschemas of anyOf, oneOf, not, if, contains and propertyNames are only tried out.
         Their failure is control flow for the surrounding ``try``, not an error to report,
-        so they have to raise even when ``fast_fail`` is off.
+        so they have to raise even when ``fast_fail`` is off. When the ``except`` only
+        swallows the error, its details are never read, so they are not built either.
         """
         fast_fail, self._fast_fail = self._fast_fail, True
+        discard, self._discard_errors = self._discard_errors, discard_errors
         try:
             yield
         finally:
             self._fast_fail = fast_fail
+            self._discard_errors = discard
 
     def _generate_func_code_block(self, definition):
         if not isinstance(definition, dict):
@@ -312,6 +316,9 @@ class CodeGenerator:
         """
         definition = self._expand_refs(self._definition) if self._detailed_exceptions else self._definition
         definition_rule = self.e(definition.get(rule) if isinstance(definition, dict) else None)
+        if self._discard_errors:
+            self.l('raise JsonSchemaValueException({})', repr(rule))
+            return
         if not self._detailed_exceptions:
             if self._fast_fail:
                 self.l('raise JsonSchemaValueException("'+msg+'")', *args, definition_rule=definition_rule)
@@ -331,14 +338,25 @@ class CodeGenerator:
         self.l(msg, *args, definition=repr_default(definition), rule=repr(rule), definition_rule=definition_rule)
 
     def _expand_refs(self, definition):
-        if isinstance(definition, list):
-            return [self._expand_refs(v) for v in definition]
         if not isinstance(definition, dict):
             return definition
         if "$ref" in definition and isinstance(definition["$ref"], str):
             with self._resolver.resolving(definition["$ref"]) as schema:
                 return schema
-        return {k: v if k in DATA_KEYWORDS else self._expand_refs(v) for k, v in definition.items()}
+        return {key: self._expand_keyword(key, item) for key, item in definition.items()}
+
+    def _expand_keyword(self, key, item):
+        """
+        Expand the refs of ``item`` when ``key`` is a keyword that holds schemas,
+        and leave it alone when it is data (see ``_subschemas``).
+        """
+        if key in SUBSCHEMA_MAP_KEYWORDS and isinstance(item, dict):
+            return {k: self._expand_refs(v) for k, v in item.items()}
+        if key in SUBSCHEMA_KEYWORDS and isinstance(item, dict):
+            return self._expand_refs(item)
+        if key in SUBSCHEMA_ARRAY_KEYWORDS and isinstance(item, list):
+            return [self._expand_refs(v) for v in item]
+        return item
 
     def _is_variable_in_scope(self, variable_name):
         """
@@ -427,6 +445,18 @@ def repr_default(value):
             '{}: {}'.format(repr_default(k), repr_default(v)) for k, v in value.items()
         ) + '}'
     return repr(value)
+
+
+def repr_number(value):
+    """
+    Renders a number from the schema as Python source.
+
+    A ``Decimal`` stays a ``Decimal``. Written as a float literal it would be
+    rounded, and ``Decimal('0.1')`` would then be smaller than the float ``0.1``.
+    """
+    if isinstance(value, Decimal):
+        return repr(value)
+    return str(value)
 
 
 def repr_regex(regex):

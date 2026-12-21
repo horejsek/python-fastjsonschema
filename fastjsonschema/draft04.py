@@ -2,7 +2,7 @@ import decimal
 import re
 
 from .exceptions import JsonSchemaDefinitionException
-from .generator import VALIDATION_EXCEPTIONS, CodeGenerator, enforce_list, repr_default
+from .generator import VALIDATION_EXCEPTIONS, CodeGenerator, enforce_list, repr_default, repr_number
 
 
 JSON_TYPE_TO_PYTHON_TYPE = {
@@ -28,6 +28,9 @@ def _fix_pattern(pattern: str) -> str:
         elif char == '\\':
             result.append(char)
             escaped = True
+            # The escape is a member of the class, so a `]` right after it closes
+            # the class instead of being a literal first member.
+            class_first = False
         elif in_class:
             result.append(char)
             if class_first:
@@ -55,56 +58,6 @@ DATE_REGEX = (
     r'|(?:0[469]|11)-(?:0[1-9]|[12][0-9]|30)|02-(?:0[1-9]|1[0-9]|2[0-8]))'
     r'|(?:[0-9][0-9](?:0[48]|[2468][048]|[13579][26])|(?:[02468][048]|[13579][26])00)-02-29'
 )
-
-
-_MULTIPLE_OF_HELPER_LINES = (
-    'def _is_multiple_of(value, d_mantissa, d_exp):',
-    '    if isinstance(d_mantissa, str):',
-    '        m = 0',
-    '        for ch in d_mantissa:',
-    '            m = m * 10 + (ord(ch) - 48)',
-    '        d_mantissa = m',
-    '    if isinstance(value, int):',
-    '        if value == 0:',
-    '            return True',
-    '        if d_exp <= 0:',
-    '            return (value * pow(10, -d_exp, d_mantissa)) % d_mantissa == 0',
-    '        if abs(value).bit_length() < d_exp * 3321928 // 1000000:',
-    '            return False',
-    '        return value % (d_mantissa * 10 ** d_exp) == 0',
-    '    d = value if isinstance(value, Decimal) else Decimal(str(value))',
-    '    if not d.is_finite():',
-    '        return False',
-    '    t = d.as_tuple()',
-    '    digits = t.digits',
-    '    end = len(digits)',
-    '    while end and digits[end - 1] == 0:',
-    '        end -= 1',
-    '    if not end:',
-    '        return True',
-    '    k = t.exponent + (len(digits) - end) - d_exp',
-    '    if k < 0:',
-    '        return False',
-    '    rem = 0',
-    '    for digit in digits[:end]:',
-    '        rem = (rem * 10 + digit) % d_mantissa',
-    '    return (rem * pow(10, k, d_mantissa)) % d_mantissa == 0',
-)
-
-
-def _split_decimal_divisor(value):
-    if isinstance(value, bool) or not isinstance(value, (int, float, decimal.Decimal)):
-        raise JsonSchemaDefinitionException('multipleOf must be a number')
-    dec = decimal.Decimal(value) if isinstance(value, int) else decimal.Decimal(str(value))
-    if not dec.is_finite():
-        raise JsonSchemaDefinitionException('multipleOf must be a finite number strictly greater than 0')
-    sign, digits, exp = dec.as_tuple()
-    end = len(digits)
-    while end and digits[end - 1] == 0:
-        end -= 1
-    if sign or not end:
-        raise JsonSchemaDefinitionException('multipleOf must be a number strictly greater than 0')
-    return digits[:end], exp + (len(digits) - end)
 
 
 # pylint: disable=too-many-instance-attributes,too-many-public-methods
@@ -411,7 +364,8 @@ class CodeGeneratorDraft04(CodeGenerator):
                 self._generate_format(format_, format_ + '_re_pattern', format_regex)
             # Format regex is used only in meta schemas.
             elif format_ == 'regex':
-                self._extra_imports_lines = ['import re']
+                if 'import re' not in self._extra_imports_lines:
+                    self._extra_imports_lines.append('import re')
                 with self.l('try:', optimize=False):
                     self.l('re.compile({variable})')
                 with self.l('except Exception:'):
@@ -422,48 +376,86 @@ class CodeGeneratorDraft04(CodeGenerator):
         if self._definition['format'] == format_name:
             if not regexp_name in self._compile_regexps:
                 self._compile_regexps[regexp_name] = re.compile(regexp)
-            with self.l('if not REGEX_PATTERNS["{}"].match({variable}):', regexp_name):
+            # A format is a property of the whole value, so the regex has to cover
+            # all of it. The built-in ones are anchored already; a custom one from
+            # `formats` does not have to be.
+            with self.l('if not REGEX_PATTERNS["{}"].fullmatch({variable}):', regexp_name):
                 self.exc('{name} must be {}', format_name, rule='format')
 
     def generate_minimum(self):
         with self.l('if isinstance({variable}, (int, float, Decimal)) and not isinstance({variable}, bool):'):
             if not isinstance(self._definition['minimum'], (int, float, decimal.Decimal)):
                 raise JsonSchemaDefinitionException('minimum must be a number')
+            minimum = repr_number(self._definition['minimum'])
             if self._definition.get('exclusiveMinimum', False):
-                with self.l('if not {variable} > {minimum}:'):
+                with self.l('if not {variable} > {}:', minimum):
                     self.exc('{name} must be bigger than {minimum}', rule='minimum')
             else:
-                with self.l('if not {variable} >= {minimum}:'):
+                with self.l('if not {variable} >= {}:', minimum):
                     self.exc('{name} must be bigger than or equal to {minimum}', rule='minimum')
 
     def generate_maximum(self):
         with self.l('if isinstance({variable}, (int, float, Decimal)) and not isinstance({variable}, bool):'):
             if not isinstance(self._definition['maximum'], (int, float, decimal.Decimal)):
                 raise JsonSchemaDefinitionException('maximum must be a number')
+            maximum = repr_number(self._definition['maximum'])
             if self._definition.get('exclusiveMaximum', False):
-                with self.l('if not {variable} < {maximum}:'):
+                with self.l('if not {variable} < {}:', maximum):
                     self.exc('{name} must be smaller than {maximum}', rule='maximum')
             else:
-                with self.l('if not {variable} <= {maximum}:'):
+                with self.l('if not {variable} <= {}:', maximum):
                     self.exc('{name} must be smaller than or equal to {maximum}', rule='maximum')
 
     def generate_multiple_of(self):
         multiple_of = self._definition['multipleOf']
-        digits, d_exp = _split_decimal_divisor(multiple_of)
-        mantissa_str = ''.join(str(d) for d in digits)
-        mantissa_literal = mantissa_str if len(mantissa_str) <= 4000 else repr(mantissa_str)
-        self._extra_helpers['_is_multiple_of'] = _MULTIPLE_OF_HELPER_LINES
+        if isinstance(multiple_of, bool) or not isinstance(multiple_of, (int, float, decimal.Decimal)):
+            raise JsonSchemaDefinitionException('multipleOf must be a number')
+        divisor = decimal.Decimal(multiple_of) if isinstance(multiple_of, int) else decimal.Decimal(str(multiple_of))
+        if not divisor.is_finite() or divisor.is_signed() or divisor.is_zero():
+            raise JsonSchemaDefinitionException('multipleOf must be a finite number strictly greater than 0')
+        _, d_digits, d_exp = divisor.as_tuple()
+        d_int_expr = (
+            str(int(decimal.Decimal((0, d_digits, 0))))
+            if len(d_digits) <= 4000
+            else 'int(Decimal((0, Decimal({}).as_tuple().digits, 0)))'.format(repr(str(divisor)))
+        )
         with self.l('if isinstance({variable}, (int, float, Decimal)) and not isinstance({variable}, bool):'):
             # Integer division through a float loses precision or can overflow.
-            if isinstance(multiple_of, int) and len(mantissa_str) <= 4000 and d_exp <= 4000:
+            if isinstance(multiple_of, int) and len(d_digits) <= 4000 and d_exp <= 4000:
                 with self.l('if isinstance({variable}, int):'):
                     with self.l('if {variable} % {multipleOf} != 0:'):
                         self.exc('{name} must be multiple of {multipleOf}', rule='multipleOf')
-                with self.l('elif not _is_multiple_of({variable}, {}, {}):', mantissa_literal, d_exp):
-                    self.exc('{name} must be multiple of {multipleOf}', rule='multipleOf')
+                with self.l('else:'):
+                    self._generate_multiple_of_decimal(d_int_expr, d_exp, allow_int=False)
             else:
-                with self.l('if not _is_multiple_of({variable}, {}, {}):', mantissa_literal, d_exp):
+                self._generate_multiple_of_decimal(d_int_expr, d_exp, allow_int=True)
+
+    def _generate_multiple_of_decimal(self, d_int_expr, d_exp, allow_int=True):
+        self.l('{variable}_d_int = {}', d_int_expr)
+        if allow_int:
+            with self.l('if isinstance({variable}, int):'):
+                self.l('{variable}_v_int, {variable}_v_exp = {variable}, 0')
+            with self.l('else:'):
+                self._generate_decimal_mantissa()
+        else:
+            self._generate_decimal_mantissa()
+        with self.l('if {variable}_v_int is None:'):
+            self.exc('{name} must be multiple of {multipleOf}', rule='multipleOf')
+        with self.l('elif {variable}_v_int:'):
+            self.l('{variable}_exp = {variable}_v_exp - ({})', d_exp)
+            with self.l('if {variable}_exp >= 0:'):
+                with self.l('if ({variable}_v_int * pow(10, {variable}_exp, {variable}_d_int)) % {variable}_d_int != 0:'):
                     self.exc('{name} must be multiple of {multipleOf}', rule='multipleOf')
+            with self.l('elif {variable}_v_int.bit_length() <= 3 * -{variable}_exp or {variable}_v_int % ({variable}_d_int * 10 ** -{variable}_exp) != 0:'):
+                self.exc('{name} must be multiple of {multipleOf}', rule='multipleOf')
+
+    def _generate_decimal_mantissa(self):
+        self.l('{variable}_d = {variable} if isinstance({variable}, Decimal) else Decimal(str({variable}))')
+        with self.l('if {variable}_d.is_finite():'):
+            self.l('{variable}_t = {variable}_d.as_tuple()')
+            self.l('{variable}_v_int, {variable}_v_exp = int(Decimal((0, {variable}_t.digits, 0))), {variable}_t.exponent')
+        with self.l('else:'):
+            self.l('{variable}_v_int = None')
 
     def generate_min_items(self):
         self.create_variable_is_list()
@@ -510,7 +502,7 @@ class CodeGeneratorDraft04(CodeGenerator):
                 'for k, v in var.items()).items()) '
                 'if hasattr(var, "items") else tuple(fn(v) '
                 'for v in var) '
-                'if isinstance(var, (dict, list)) else (bool, var) '
+                'if isinstance(var, (dict, list, tuple)) else (bool, var) '
                 'if isinstance(var, bool) else var')
             self.create_variable_with_length()
             with self.l('if {variable}_len > len(set(fn({variable}_x) for {variable}_x in {variable})):'):
@@ -560,7 +552,7 @@ class CodeGeneratorDraft04(CodeGenerator):
                     if self._definition['additionalItems'] is False:
                         with self.l('if {variable}_len > {}:', len(items_definition)):
                             self.exc('{name} must contain only specified items', rule='items')
-                    else:
+                    elif self._definition['additionalItems'] is not True:
                         with self.l('for {variable}_x, {variable}_item in enumerate({variable}[{0}:], {0}):', len(items_definition)):
                             code_len = len(self._code)
                             self.generate_func_code_block(
