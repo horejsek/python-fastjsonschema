@@ -220,20 +220,13 @@ def compile(
             'type': 'number',
         })
 
-    You can pass mapping from URI scheme to function that should be used to
-    retrieve remote references used in your ``definition`` in parameter
-    ``handlers``. When no handler is registered for a scheme, the URI is
-    fetched automatically via :mod:`urllib` (for example ``http``, ``https``,
-    or ``file`` URLs).
-
-    .. warning::
-
-        Do not compile or validate untrusted schemas without custom
-        ``handlers``. A schema containing ``$ref`` can trigger outbound HTTP
-        requests to arbitrary URLs, including internal or loopback addresses
-        (server-side request forgery). Provide ``handlers`` to restrict which
-        URIs are resolved, or pre-resolve references before passing the schema
-        to this library.
+    You can pass a mapping from URI scheme to the function that retrieves
+    remote references used in your ``definition`` in the parameter
+    ``handlers``. Nothing is fetched implicitly: a ``$ref`` whose scheme has no
+    handler is refused with :class:`JsonSchemaDefinitionException`, so a schema
+    cannot read a local file (``file:``) or open a network connection on its
+    own. Register the schemes you trust, or pre-resolve references before
+    passing the schema to this library.
 
     .. code-block:: python
 

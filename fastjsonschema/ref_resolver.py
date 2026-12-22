@@ -77,26 +77,20 @@ def normalize(uri: str) -> str:
 
 def resolve_remote(uri: str, handlers: Mapping[str, Callable[[str], Any]]) -> Any:
     """
-    Resolve a remote ``uri``.
+    Resolve a remote ``uri`` through the handler registered for its scheme.
 
-    .. note::
-
-        urllib library is used to fetch requests from the remote ``uri``
-        if handlers does notdefine otherwise.
+    Nothing is fetched implicitly. A scheme without a handler is refused, so a
+    schema cannot make the library read a local file (``file:``) or open a
+    network connection by itself, and a ``$ref`` cannot block the caller on an
+    unresponsive host. Register the schemes you trust in ``handlers``.
     """
     scheme = urlparse.urlsplit(uri).scheme
-    if scheme in handlers:
-        result = handlers[scheme](uri)
-    else:
-        from urllib.request import urlopen
-
-        with urlopen(uri) as response:
-            encoding = response.info().get_content_charset() or 'utf-8'
-            try:
-                result = json.loads(response.read().decode(encoding),)
-            except ValueError as exc:
-                raise JsonSchemaDefinitionException('{} failed to decode'.format(uri)) from exc
-    return result
+    if scheme not in handlers:
+        raise JsonSchemaDefinitionException(
+            'No handler registered for the {!r} scheme of {!r}; pass one in '
+            'handlers to resolve remote references.'.format(scheme, uri)
+        )
+    return handlers[scheme](uri)
 
 
 class RefResolver:  # pylint: disable=too-many-instance-attributes
