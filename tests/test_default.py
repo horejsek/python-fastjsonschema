@@ -40,6 +40,24 @@ def test_default_in_array(asserter, value, expected):
     }, value, expected)
 
 
+@pytest.mark.parametrize('value, expected', [
+    ([], []),
+    ([1], [1, 'x']),
+    ([1, 'a'], [1, 'a']),
+    ((), ()),
+    ((1,), (1,)),
+    ((1, 'a'), (1, 'a')),
+])
+def test_default_in_array_keeps_position(asserter, value, expected):
+    asserter({
+        'type': 'array',
+        'items': [
+            {'type': 'number'},
+            {'type': 'string', 'default': 'x'},
+        ],
+    }, value, expected)
+
+
 def test_default_turned_off():
     output = validate({
         'type': 'object',

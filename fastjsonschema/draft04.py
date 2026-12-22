@@ -511,7 +511,9 @@ class CodeGeneratorDraft04(CodeGenerator):
                             '{}[{}]'.format(self._variable_name, idx),
                         )
                     if self._use_default and isinstance(item_definition, dict) and 'default' in item_definition:
-                        self.l('else: {variable}.append({})', repr_default(item_definition['default']))
+                        # Only a list can grow, and only when all previous positions are there.
+                        with self.l('elif isinstance({variable}, list) and len({variable}) == {}:', idx):
+                            self.l('{variable}.append({})', repr_default(item_definition['default']))
 
                 if 'additionalItems' in self._definition:
                     if self._definition['additionalItems'] is False:
