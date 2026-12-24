@@ -410,6 +410,11 @@ class CodeGeneratorDraft04(CodeGenerator):
         with self.l('if isinstance({variable}, (int, float, Decimal)) and not isinstance({variable}, bool):'):
             if not isinstance(self._definition['multipleOf'], (int, float, decimal.Decimal)):
                 raise JsonSchemaDefinitionException('multipleOf must be a number')
+            # NaN and infinities are not multiples of anything; the ratio
+            # conversion below would raise ValueError/OverflowError instead
+            # of a validation error.
+            with self.l('if {variable} != {variable} or {variable} in (float("inf"), float("-inf")):'):
+                self.exc('{name} must be multiple of {multipleOf}', rule='multipleOf')
             # Integer division through a float loses precision or can overflow.
             with self.l('if isinstance({variable}, int) and isinstance({multipleOf}, int):'):
                 with self.l('if {variable} % {multipleOf} != 0:'):
@@ -463,9 +468,11 @@ class CodeGeneratorDraft04(CodeGenerator):
         with self.l('if {variable}_is_list:'):
             self.l(
                 'def fn(var): '
-                'return frozenset(dict((k, fn(v)) '
+                'return frozenset(dict((fn(k), fn(v)) '
                 'for k, v in var.items()).items()) '
-                'if hasattr(var, "items") else tuple(fn(v) '
+                'if hasattr(var, "items") else frozenset(fn(v) '
+                'for v in var) '
+                'if isinstance(var, (set, frozenset)) else tuple(fn(v) '
                 'for v in var) '
                 'if isinstance(var, (dict, list, tuple)) else (bool, var) '
                 'if isinstance(var, bool) else var')
@@ -637,7 +644,7 @@ class CodeGeneratorDraft04(CodeGenerator):
                 self._compile_regexps[pattern] = re.compile(end_of_string_fixed_pattern)
             with self.l('for {variable}_key, {variable}_val in {variable}.items():'):
                 for pattern, definition in self._definition['patternProperties'].items():
-                    with self.l('if REGEX_PATTERNS[{}].search({variable}_key):', repr(pattern)):
+                    with self.l('if isinstance({variable}_key, str) and REGEX_PATTERNS[{}].search({variable}_key):', repr(pattern)):
                         with self.l('if {variable}_key in {variable}_keys:'):
                             self.l('{variable}_keys.remove({variable}_key)')
                         self.generate_func_code_block(
