@@ -1,6 +1,12 @@
 import pytest
 
-from fastjsonschema import JsonSchemaValueException
+from fastjsonschema import (
+    JsonSchemaDefinitionException,
+    JsonSchemaValueException,
+    compile,
+    compile_to_code,
+    validate,
+)
 
 
 @pytest.mark.parametrize('value, expected', [
@@ -28,3 +34,17 @@ def test_exception_variable_path(value, expected):
 def test_exception_rule_definition(definition, rule, expected_rule_definition):
     exc = JsonSchemaValueException('msg', definition=definition, rule=rule)
     assert exc.rule_definition == expected_rule_definition
+
+
+@pytest.mark.parametrize('definition', [123, 'x', [], None, 1.5])
+def test_non_object_definition(definition):
+    # A schema must be an object or a boolean; anything else is a bad
+    # definition, not an AttributeError/TypeError from the ref walker.
+    for func in (compile, compile_to_code):
+        with pytest.raises(
+            JsonSchemaDefinitionException,
+            match='definition must be an object or a boolean',
+        ):
+            func(definition)
+    with pytest.raises(JsonSchemaDefinitionException):
+        validate(definition, 'data')
