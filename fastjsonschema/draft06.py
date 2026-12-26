@@ -67,7 +67,7 @@ class CodeGeneratorDraft06(CodeGeneratorDraft04):
         """
         Validation of type. Can be one type or list of types.
 
-        Since draft 06 a float without fractional part is an integer.
+        Since draft 06 a float or Decimal without fractional part is an integer.
 
         .. code-block:: python
 
@@ -83,9 +83,13 @@ class CodeGeneratorDraft06(CodeGeneratorDraft04):
         extra = ''
 
         if 'integer' in types:
-            extra += ' and not (isinstance({variable}, float) and {variable}.is_integer())'.format(
-                variable=self._variable,
-            )
+            extra += (
+                ' and not ('
+                '(isinstance({variable}, float) and {variable}.is_integer())'
+                ' or (isinstance({variable}, Decimal) and {variable}.is_finite()'
+                ' and {variable} == {variable}.to_integral_value())'
+                ')'
+            ).format(variable=self._variable)
 
         if ('number' in types or 'integer' in types) and 'boolean' not in types:
             extra += ' or isinstance({variable}, bool)'.format(variable=self._variable)
