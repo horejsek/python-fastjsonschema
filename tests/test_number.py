@@ -444,3 +444,86 @@ def test_multiple_of_decimal_exponents_beyond_float_range(multiple_of_compiler, 
     else:
         with pytest.raises(JsonSchemaValueException):
             validator(value)
+
+
+@pytest.mark.parametrize('schema_uri', (
+    None,
+    'http://json-schema.org/draft-06/schema',
+    'http://json-schema.org/draft-07/schema',
+    'https://json-schema.org/draft/2019-09/schema',
+))
+@pytest.mark.parametrize('fast_fail', (True, False))
+@pytest.mark.parametrize('value, valid', (
+    (decimal.Decimal('0'), True),
+    (decimal.Decimal('-0.0'), True),
+    (decimal.Decimal('0.000'), True),
+    (decimal.Decimal('1'), True),
+    (decimal.Decimal('1.0'), True),
+    (decimal.Decimal('-42.00'), True),
+    (decimal.Decimal('1e3'), True),
+    (decimal.Decimal('1e1000000'), True),
+    (decimal.Decimal('1000000000000000000000000000001.0'), True),
+    (decimal.Decimal('1.5'), False),
+    (decimal.Decimal('-0.1'), False),
+    (decimal.Decimal('0.0001'), False),
+    (decimal.Decimal('1e-1000000'), False),
+    (decimal.Decimal('1000000000000000000000000000001.1'), False),
+    (decimal.Decimal('NaN'), False),
+    (decimal.Decimal('sNaN'), False),
+    (decimal.Decimal('Infinity'), False),
+    (decimal.Decimal('-Infinity'), False),
+    (True, False),
+    (False, False),
+))
+def test_integer_type_allows_integral_decimal(multiple_of_compiler, schema_uri, fast_fail, value, valid):
+    definition = {'type': 'integer'}
+    if schema_uri is not None:
+        definition['$schema'] = schema_uri
+    validator = multiple_of_compiler(definition, fast_fail)
+    with decimal.localcontext() as context:
+        context.prec = 2
+        context.clear_flags()
+        context.traps[decimal.Inexact] = True
+        context.traps[decimal.Rounded] = True
+        context.traps[decimal.InvalidOperation] = True
+        if valid:
+            assert validator(value) is value
+        else:
+            exception = JsonSchemaValueException if fast_fail else JsonSchemaValuesException
+            with pytest.raises(exception) as exc_info:
+                validator(value)
+            errors = [exc_info.value] if fast_fail else exc_info.value.errors
+            assert len(errors) == 1
+            assert errors[0].rule == 'type'
+        assert not context.flags[decimal.Inexact]
+        assert not context.flags[decimal.Rounded]
+        assert not context.flags[decimal.InvalidOperation]
+
+
+@pytest.mark.parametrize('types, value, valid', (
+    (['integer', 'string'], decimal.Decimal('1.0'), True),
+    (['integer', 'string'], decimal.Decimal('1.5'), False),
+    (['integer', 'string'], 'ok', True),
+    (['integer', 'string'], True, False),
+    (['integer', 'boolean'], decimal.Decimal('1.0'), True),
+    (['integer', 'boolean'], decimal.Decimal('1.5'), False),
+    (['integer', 'boolean'], True, True),
+))
+def test_union_integer_type_with_decimal(types, value, valid):
+    validator = compile({'$schema': 'http://json-schema.org/draft-07/schema', 'type': types})
+    if valid:
+        assert validator(value) is value
+    else:
+        with pytest.raises(JsonSchemaValueException) as exc_info:
+            validator(value)
+        assert exc_info.value.rule == 'type'
+
+
+def test_draft04_integer_type_rejects_decimal():
+    validator = compile({
+        '$schema': 'http://json-schema.org/draft-04/schema',
+        'type': 'integer',
+    })
+    with pytest.raises(JsonSchemaValueException) as exc_info:
+        validator(decimal.Decimal('1.0'))
+    assert exc_info.value.rule == 'type'
