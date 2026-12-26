@@ -670,7 +670,10 @@ class CodeGeneratorDraft04(CodeGenerator):
             if add_prop_definition is True or add_prop_definition == {}:
                 return
             if add_prop_definition:
-                properties_keys = list(self._definition.get("properties", {}).keys())
+                properties = self._definition.get("properties", {})
+                # Python can fold a set literal in a membership test into a frozenset.
+                # Emit the names in schema order to keep the generated code deterministic.
+                properties_keys = '{' + ', '.join(map(repr, properties)) + '}' if properties else '()'
                 with self.l('for {variable}_key in {variable}_keys:'):
                     with self.l('if {variable}_key not in {}:', properties_keys):
                         self.l('{variable}_value = {variable}.get({variable}_key)')
