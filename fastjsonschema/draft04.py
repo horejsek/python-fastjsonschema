@@ -361,8 +361,8 @@ class CodeGeneratorDraft04(CodeGenerator):
                 if isinstance(custom_format, str):
                     self._generate_format(format_, format_ + '_re_pattern', custom_format)
                 else:
-                    with self.l('if not custom_formats["{}"]({variable}):', format_):
-                        self.exc('{name} must be {}', format_, rule='format')
+                    with self.l('if not custom_formats[{}]({variable}):', repr(format_)):
+                        self.exc('{name} must be {}', self.e(format_), rule='format')
             elif format_ in self.FORMAT_REGEXS:
                 format_regex = self.FORMAT_REGEXS[format_]
                 self._generate_format(format_, format_ + '_re_pattern', format_regex)
@@ -383,8 +383,8 @@ class CodeGeneratorDraft04(CodeGenerator):
             # A format is a property of the whole value, so the regex has to cover
             # all of it. The built-in ones are anchored already; a custom one from
             # `formats` does not have to be.
-            with self.l('if not REGEX_PATTERNS["{}"].fullmatch({variable}):', regexp_name):
-                self.exc('{name} must be {}', format_name, rule='format')
+            with self.l('if not REGEX_PATTERNS[{}].fullmatch({variable}):', repr(regexp_name)):
+                self.exc('{name} must be {}', self.e(format_name), rule='format')
 
     def generate_minimum(self):
         with self.l('if isinstance({variable}, (int, float, Decimal)) and not isinstance({variable}, bool):'):
