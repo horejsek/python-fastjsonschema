@@ -106,6 +106,7 @@ exc = JsonSchemaValueException('data must be idn-hostname', value='{data}', name
     ('हिन्दी.भारत', 'हिन्दी.भारत'),
     ('ภาษาไทย.ไทย', 'ภาษาไทย.ไทย'),
     ('a' * 63 + '.com', 'a' * 63 + '.com'),
+    ('\u0915' * 40 + '!', exc),
 ])
 def test_idn_hostname(asserter, value, expected):
     asserter({

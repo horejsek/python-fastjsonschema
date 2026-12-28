@@ -9,7 +9,9 @@ from .generator import VALIDATION_EXCEPTIONS
 # fullwidth ones such as U+FF0F) are not. IDNA2008 context rules are not checked.
 IDN_ALNUM_REGEX = r'[^\W_]'
 IDN_MARK_REGEX = (
-    r'[\u0300-\u036f\u0483-\u0489\u0591-\u05c7\u0610-\u061a\u064b-\u065f\u0670\u06d6-\u06ed'
+    # `(?![^\W_])`: a letter or digit can match only the first alternative, so
+    # characters in the overlapping ranges below cannot cause backtracking.
+    r'(?![^\W_])[\u0300-\u036f\u0483-\u0489\u0591-\u05c7\u0610-\u061a\u064b-\u065f\u0670\u06d6-\u06ed'
     r'\u0900-\u0dff\u0e00-\u0eff\u0f00-\u0fff\u1000-\u109f\u1780-\u17ff\u3099\u309a]'
 )
 IDN_LABEL_REGEX = (
