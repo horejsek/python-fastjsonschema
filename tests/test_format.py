@@ -162,6 +162,10 @@ exc = JsonSchemaValueException('data must be time', value='{data}', name='data',
     ('12:00:00+00:60', exc),
     ('1\u09e8:00:00Z', exc),
     ('12:00:00.\u0661Z', exc),
+    ('08:30:15.Z', exc),
+    ('08:30:15.1234567+09:00', '08:30:15.1234567+09:00'),
+    ('08:30:15.123456789Z', '08:30:15.123456789Z'),
+    ('08:30:15.123456789012Z', '08:30:15.123456789012Z'),
 ])
 def test_time(asserter, value, expected):
     asserter({
