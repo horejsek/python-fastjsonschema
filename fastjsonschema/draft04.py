@@ -407,20 +407,55 @@ class CodeGeneratorDraft04(CodeGenerator):
                     self.exc('{name} must be smaller than or equal to {maximum}', rule='maximum')
 
     def generate_multiple_of(self):
+        multiple_of = self._definition['multipleOf']
+        if isinstance(multiple_of, bool) or not isinstance(multiple_of, (int, float, decimal.Decimal)):
+            raise JsonSchemaDefinitionException('multipleOf must be a number')
+        divisor = decimal.Decimal(multiple_of) if isinstance(multiple_of, int) else decimal.Decimal(str(multiple_of))
+        if not divisor.is_finite() or divisor.is_signed() or divisor.is_zero():
+            raise JsonSchemaDefinitionException('multipleOf must be a finite number strictly greater than 0')
+        _, d_digits, d_exp = divisor.as_tuple()
+        d_int_expr = (
+            str(int(decimal.Decimal((0, d_digits, 0))))
+            if len(d_digits) <= 4000
+            else 'int(Decimal((0, Decimal({}).as_tuple().digits, 0)))'.format(repr(str(divisor)))
+        )
         with self.l('if isinstance({variable}, (int, float, Decimal)) and not isinstance({variable}, bool):'):
-            if not isinstance(self._definition['multipleOf'], (int, float, decimal.Decimal)):
-                raise JsonSchemaDefinitionException('multipleOf must be a number')
             # Integer division through a float loses precision or can overflow.
-            with self.l('if isinstance({variable}, int) and isinstance({multipleOf}, int):'):
-                with self.l('if {variable} % {multipleOf} != 0:'):
-                    self.exc('{name} must be multiple of {multipleOf}', rule='multipleOf')
+            if isinstance(multiple_of, int) and len(d_digits) <= 4000 and d_exp <= 4000:
+                with self.l('if isinstance({variable}, int):'):
+                    with self.l('if {variable} % {multipleOf} != 0:'):
+                        self.exc('{name} must be multiple of {multipleOf}', rule='multipleOf')
+                with self.l('else:'):
+                    self._generate_multiple_of_decimal(d_int_expr, d_exp, allow_int=False)
+            else:
+                self._generate_multiple_of_decimal(d_int_expr, d_exp, allow_int=True)
+
+    def _generate_multiple_of_decimal(self, d_int_expr, d_exp, allow_int=True):
+        self.l('{variable}_d_int = {}', d_int_expr)
+        if allow_int:
+            with self.l('if isinstance({variable}, int):'):
+                self.l('{variable}_v_int, {variable}_v_exp = {variable}, 0')
             with self.l('else:'):
-                # Use decimal spellings for floats (19.01 is a multiple of 0.01),
-                # but do not divide: Decimal division rounds in the caller's context.
-                self.l('{variable}_multiple_of_numerator, {variable}_multiple_of_denominator = Decimal(str({variable})).as_integer_ratio()')
-                self.l('{variable}_multiple_of_divisor_numerator, {variable}_multiple_of_divisor_denominator = Decimal({}).as_integer_ratio()', repr(str(self._definition['multipleOf'])))
-                with self.l('if ({variable}_multiple_of_numerator * {variable}_multiple_of_divisor_denominator) % ({variable}_multiple_of_denominator * {variable}_multiple_of_divisor_numerator) != 0:'):
+                self._generate_decimal_mantissa()
+        else:
+            self._generate_decimal_mantissa()
+        with self.l('if {variable}_v_int is None:'):
+            self.exc('{name} must be multiple of {multipleOf}', rule='multipleOf')
+        with self.l('elif {variable}_v_int:'):
+            self.l('{variable}_exp = {variable}_v_exp - ({})', d_exp)
+            with self.l('if {variable}_exp >= 0:'):
+                with self.l('if ({variable}_v_int * pow(10, {variable}_exp, {variable}_d_int)) % {variable}_d_int != 0:'):
                     self.exc('{name} must be multiple of {multipleOf}', rule='multipleOf')
+            with self.l('elif {variable}_v_int.bit_length() <= 3 * -{variable}_exp or {variable}_v_int % ({variable}_d_int * 10 ** -{variable}_exp) != 0:'):
+                self.exc('{name} must be multiple of {multipleOf}', rule='multipleOf')
+
+    def _generate_decimal_mantissa(self):
+        self.l('{variable}_d = {variable} if isinstance({variable}, Decimal) else Decimal(str({variable}))')
+        with self.l('if {variable}_d.is_finite():'):
+            self.l('{variable}_t = {variable}_d.as_tuple()')
+            self.l('{variable}_v_int, {variable}_v_exp = int(Decimal((0, {variable}_t.digits, 0))), {variable}_t.exponent')
+        with self.l('else:'):
+            self.l('{variable}_v_int = None')
 
     def generate_min_items(self):
         self.create_variable_is_list()
