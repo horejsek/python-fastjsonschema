@@ -162,11 +162,35 @@ exc = JsonSchemaValueException('data must be time', value='{data}', name='data',
     ('12:00:00+00:60', exc),
     ('1\u09e8:00:00Z', exc),
     ('12:00:00.\u0661Z', exc),
+    ('08:30:15.Z', exc),
+    ('08:30:15.1234567+09:00', '08:30:15.1234567+09:00'),
+    ('08:30:15.123456789Z', '08:30:15.123456789Z'),
+    ('08:30:15.123456789012Z', '08:30:15.123456789012Z'),
 ])
 def test_time(asserter, value, expected):
     asserter({
         '$schema': 'http://json-schema.org/draft-07/schema',
         'format': 'time',
+    }, value, expected)
+
+
+@pytest.mark.parametrize('draft, format_', [('04', 'uri'), ('07', 'iri')])
+@pytest.mark.parametrize('value, valid', [
+    ('git+ssh://example.org/repo', True),
+    ('chrome-extension://example/path', True),
+    ('org.example.app:/callback', True),
+    ('H2:resource', True),
+    ('1abc:resource', False),
+    ('my_app:resource', False),
+    ('éxample:resource', False),
+])
+def test_uri_and_iri_scheme(asserter, draft, format_, value, valid):
+    expected = value if valid else JsonSchemaValueException(
+        'data must be ' + format_, value='{data}', name='data', definition='{definition}', rule='format',
+    )
+    asserter({
+        '$schema': 'http://json-schema.org/draft-{}/schema'.format(draft),
+        'format': format_,
     }, value, expected)
 
 
