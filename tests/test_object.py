@@ -342,3 +342,36 @@ def test_dependent_keywords_checked_before_defaults(keyword, definition):
     with pytest.raises(JsonSchemaValueException) as exc:
         validator({'foo': 1})
     assert exc.value.rule == keyword
+
+
+def test_additional_properties_do_not_scan_declared_names():
+    comparisons = []
+
+    class Key(str):
+        __hash__ = str.__hash__
+
+        def __eq__(self, other):
+            comparisons.append(other)
+            return super().__eq__(other)
+
+    properties = {'field{}'.format(i): {'type': 'integer'} for i in range(64)}
+    validate = fastjsonschema.compile({
+        'properties': properties,
+        'additionalProperties': {'type': 'string'},
+    })
+    data = {'field0': 1, Key('extra'): 'text'}
+    assert validate(data) is data
+    assert len(comparisons) < len(properties)
+
+
+@pytest.mark.parametrize('key', ['a', "it's", 'quoted"key', 'a{b}', ''])
+def test_additional_properties_with_literal_names(key):
+    validate = fastjsonschema.compile({
+        'properties': {key: {'type': 'integer'}},
+        'additionalProperties': {'type': 'string'},
+    })
+    data = {key: 1, 'extra': 'text'}
+    assert validate(data) == data
+    with pytest.raises(JsonSchemaValueException) as exc_info:
+        validate({key: 1, 'extra': 2})
+    assert exc_info.value.name == 'data.extra'
