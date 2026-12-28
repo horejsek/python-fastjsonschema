@@ -1,4 +1,6 @@
 import json
+from urllib.parse import urlparse
+from urllib.request import url2pathname
 
 import pytest
 
@@ -27,7 +29,9 @@ def test_a_handler_still_resolves_a_file_ref(tmp_path):
     uri = target.as_uri()
 
     def read(uri):
-        with open(uri.replace('file://', '')) as fh:
+        # url2pathname turns the file URI back into a path on every platform:
+        # on Windows the URI path is /C:/..., which open() rejects as it stands.
+        with open(url2pathname(urlparse(uri).path)) as fh:
             return json.load(fh)
 
     validate = fastjsonschema.compile({'$ref': uri}, handlers={'file': read})
