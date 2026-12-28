@@ -1,4 +1,4 @@
-from .draft04 import DATE_REGEX
+from .draft04 import DATE_REGEX, URI_SCHEME_REGEX
 from .draft06 import CodeGeneratorDraft06
 from .generator import VALIDATION_EXCEPTIONS
 
@@ -21,7 +21,7 @@ IDN_LABEL_REGEX = (
 class CodeGeneratorDraft07(CodeGeneratorDraft06):
     FORMAT_REGEXS = dict(CodeGeneratorDraft06.FORMAT_REGEXS, **{
         'date': r'^(?:' + DATE_REGEX + r')\Z',
-        'iri': r'^\w+:(\/?\/?)[^\s]+\Z',
+        'iri': r'^' + URI_SCHEME_REGEX + r':(\/?\/?)[^\s]+\Z',
         'iri-reference': r'^(\w+:(\/?\/?))?[^#\\\s]*(#[^\\\s]*)?\Z',
         'idn-email': r'^[^@]+@(?=[^@][^@.]*\.[^@])[^@]+\Z',
         # pylint: disable=line-too-long
@@ -30,7 +30,7 @@ class CodeGeneratorDraft07(CodeGeneratorDraft06):
         #'regex': r'',
         'time': (
             r'^(?P<hour>[01]?[0-9]|2[0-3]):(?P<minute>[0-5]?[0-9])'
-            r'(?::(?P<second>[0-5]?[0-9]|60)(?:\.(?P<microsecond>[0-9]{1,6}))?'
+            r'(?::(?P<second>[0-5]?[0-9]|60)(?:\.(?P<microsecond>[0-9]+))?'
             r'([zZ]|[+-](?:[01][0-9]|2[0-3]):[0-5][0-9])?)?\Z'
         ),
     })

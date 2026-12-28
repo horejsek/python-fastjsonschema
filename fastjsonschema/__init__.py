@@ -359,6 +359,10 @@ def _factory(
     detailed_exceptions: bool = True,
     fast_fail: bool = True,
 ) -> tuple[RefResolver, CodeGeneratorDraft04]:
+    if not isinstance(definition, (dict, bool)):
+        raise JsonSchemaDefinitionException(
+            'definition must be an object or a boolean'
+        )
     code_generator_class = _get_code_generator_class(definition)
     resolver = RefResolver.from_schema(
         definition,
