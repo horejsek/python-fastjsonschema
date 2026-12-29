@@ -1,5 +1,6 @@
 === UNRELEASED
 
+* Fixed fragment-only `$ref` resolution dropping a non-hierarchical base URI such as a URN, which made nested pointers unresolvable
 * Changed `$ref` resolution so a URI is never fetched implicitly: a scheme without a handler in `handlers` is refused with `JsonSchemaDefinitionException`, so a schema can no longer read a local file (`file:`) or open a network connection by itself
 * Fixed code generation injecting a custom format name as Python source
 * Fixed the `time` format rejecting more than six digits in the fraction of a second (such as `08:30:15.1234567Z`), which RFC 3339 allows and `date-time` already accepted

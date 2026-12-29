@@ -71,6 +71,13 @@ def resolve_path(schema: Any, fragment: str) -> Any:
     return schema
 
 
+def join_uri(base: str, ref: str) -> str:
+    """Resolve a reference without dropping a non-hierarchical base for a fragment."""
+    if ref.startswith('#'):
+        return urlparse.urldefrag(base)[0] + ref
+    return urlparse.urljoin(base, ref)
+
+
 def normalize(uri: str) -> str:
     return urlparse.urlsplit(uri).geturl()
 
@@ -154,7 +161,7 @@ class RefResolver:  # pylint: disable=too-many-instance-attributes
         Context manager to handle current scope.
         """
         old_scope = self.resolution_scope
-        self.resolution_scope = urlparse.urljoin(old_scope, scope)
+        self.resolution_scope = join_uri(old_scope, scope)
         try:
             yield
         finally:
@@ -166,7 +173,7 @@ class RefResolver:  # pylint: disable=too-many-instance-attributes
         Context manager which resolves a JSON ``ref`` and enters the
         resolution scope of this ref.
         """
-        new_uri = urlparse.urljoin(self.resolution_scope, ref)
+        new_uri = join_uri(self.resolution_scope, ref)
         uri, fragment = urlparse.urldefrag(new_uri)
 
         document_uri = uri or self.base_uri
@@ -186,7 +193,7 @@ class RefResolver:  # pylint: disable=too-many-instance-attributes
             with self.in_scope(document_uri):
                 self._ensure_walked(document_uri, schema)
                 if fragment and not fragment.startswith('/'):
-                    plain_name = normalize(urlparse.urljoin(document_uri, '#' + fragment))
+                    plain_name = normalize(join_uri(document_uri, '#' + fragment))
                     if plain_name in self.store:
                         yield self.store[plain_name]
                         return
@@ -242,7 +249,7 @@ class RefResolver:  # pylint: disable=too-many-instance-attributes
         elif '$ref' in node and isinstance(node['$ref'], str):
             if rewrite_refs:
                 ref = node['$ref']
-                node['$ref'] = urlparse.urljoin(self.resolution_scope, ref)
+                node['$ref'] = join_uri(self.resolution_scope, ref)
             if self.ref_siblings:
                 self._walk_ref_siblings(node, depth, rewrite_refs)
         elif ('$id' in node or 'id' in node) and isinstance(get_id(node), str):
