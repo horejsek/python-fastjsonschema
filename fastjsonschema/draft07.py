@@ -1,4 +1,4 @@
-from .draft04 import DATE_REGEX, URI_SCHEME_REGEX
+from .draft04 import CONTROL_CHARS_REGEX, DATE_REGEX, URI_SCHEME_REGEX
 from .draft06 import CodeGeneratorDraft06
 from .generator import VALIDATION_EXCEPTIONS
 
@@ -23,9 +23,15 @@ IDN_LABEL_REGEX = (
 class CodeGeneratorDraft07(CodeGeneratorDraft06):
     FORMAT_REGEXS = dict(CodeGeneratorDraft06.FORMAT_REGEXS, **{
         'date': r'^(?:' + DATE_REGEX + r')\Z',
-        'iri': r'^' + URI_SCHEME_REGEX + r':(\/?\/?)[^\s]+\Z',
-        'iri-reference': r'^(\w+:(\/?\/?))?[^#\\\s]*(#[^\\\s]*)?\Z',
-        'idn-email': r'^[^@]+@(?=[^@][^@.]*\.[^@])[^@]+\Z',
+        'iri': r'^' + URI_SCHEME_REGEX + r':(\/?\/?)[^\s' + CONTROL_CHARS_REGEX + r']+\Z',
+        'iri-reference': (
+            r'^(\w+:(\/?\/?))?[^#\\\s' + CONTROL_CHARS_REGEX + r']*'
+            r'(#[^\\\s' + CONTROL_CHARS_REGEX + r']*)?\Z'
+        ),
+        'idn-email': (
+            r'^[^@' + CONTROL_CHARS_REGEX + r']+'
+            r'@(?=[^@][^@.]*\.[^@])[^@' + CONTROL_CHARS_REGEX + r']+\Z'
+        ),
         # pylint: disable=line-too-long
         'idn-hostname': r'^(?:' + IDN_LABEL_REGEX + r'\.)*' + IDN_LABEL_REGEX + r'\Z',
         'relative-json-pointer': r'^(?:0|[1-9][0-9]*)(?:#|(?:\/(?:[^~/]|~0|~1)*)*)\Z',

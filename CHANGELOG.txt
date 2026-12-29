@@ -2,6 +2,7 @@
 
 * Changed `$ref` resolution so a URI is never fetched implicitly: a scheme without a handler in `handlers` is refused with `JsonSchemaDefinitionException`, so a schema can no longer read a local file (`file:`) or open a network connection by itself
 * Fixed code generation injecting a custom format name as Python source
+* Fixed the `email`, `idn-email`, `uri`, `iri`, `uri-reference` and `iri-reference` formats accepting control characters, so a value that passed `format: email` could carry a CR or LF into a mail header
 * Fixed the `time` format rejecting more than six digits in the fraction of a second (such as `08:30:15.1234567Z`), which RFC 3339 allows and `date-time` already accepted
 * Fixed `multipleOf` crashing on non-finite numbers (`NaN`, `Infinity`) and huge integers, expanding large `Decimal` exponents via `as_integer_ratio()`, and accepting non-positive or boolean divisors at compile time
 * Fixed keywords next to `$ref` being ignored in draft 2019-09 (also the default when `$schema` is missing), and `$id` in subschemas next to `$ref` (such as in `$defs`) not being found

@@ -55,6 +55,11 @@ exc = JsonSchemaValueException('data must be email', value='{data}', name='data'
     ('john@example.', exc),
     ('john@exa@mple.com', exc),
     ('a@' + 'a.' * 1000 + '@', exc),
+    ('john\r\nBcc: attacker@example.com', exc),
+    ('john@example.com\nX-Injected: 1', exc),
+    ('john@exa\x00mple.com', exc),
+    ('john@example.com\x7f', exc),
+    ('john\tdoe@example.com', exc),
     ('john@example.com', 'john@example.com'),
     ('john.doe@example.com', 'john.doe@example.com'),
     ('john@.example.com', 'john@.example.com'),
@@ -72,6 +77,10 @@ exc = JsonSchemaValueException('data must be idn-email', value='{data}', name='d
     ('john@example.', exc),
     ('john@exa@mple.com', exc),
     ('a@a' + '.' * 1000 + '@', exc),
+    ('john\r\nBcc: attacker@example.com', exc),
+    ('john@example.com\nX-Injected: 1', exc),
+    ('john@exa\x00mple.com', exc),
+    ('john@example.com\x7f', exc),
     ('jöhn@exämple.com', 'jöhn@exämple.com'),
     ('john@.example.com', 'john@.example.com'),
 ])
@@ -191,6 +200,24 @@ def test_uri_and_iri_scheme(asserter, draft, format_, value, valid):
     )
     asserter({
         '$schema': 'http://json-schema.org/draft-{}/schema'.format(draft),
+        'format': format_,
+    }, value, expected)
+
+
+@pytest.mark.parametrize('format_', ['uri', 'iri', 'uri-reference', 'iri-reference'])
+@pytest.mark.parametrize('value, valid', [
+    ('http://example.com/a?b=c#d', True),
+    ('http://example.com/a\x00b', False),
+    ('http://example.com/a\x1bb', False),
+    ('http://example.com/a\x7fb', False),
+    ('http://example.com/a#b\x00c', False),
+])
+def test_uri_and_iri_control_characters(asserter, format_, value, valid):
+    expected = value if valid else JsonSchemaValueException(
+        'data must be ' + format_, value='{data}', name='data', definition='{definition}', rule='format',
+    )
+    asserter({
+        '$schema': 'http://json-schema.org/draft-07/schema',
         'format': format_,
     }, value, expected)
 
