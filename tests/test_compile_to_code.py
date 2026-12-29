@@ -142,3 +142,27 @@ def test_compile_to_code_regex_format_keeps_other_imports(tmp_path, monkeypatch)
     with pytest.raises(JsonSchemaValueException) as exc:
         validate({'pattern': '^a+$', 'minimum': 'one'})
     assert exc.value.message == "data.minimum must be number"
+
+
+def test_compile_to_code_unique_items(tmp_path, monkeypatch):
+    code = compile_to_code({'type': 'array', 'uniqueItems': True})
+
+    (tmp_path / "schema_6.py").write_text(code, encoding="utf-8")
+    with monkeypatch.context() as m:
+        m.syspath_prepend(tmp_path)
+        from schema_6 import validate
+
+    assert validate([1, 2, {'a': [3, 4]}]) == [1, 2, {'a': [3, 4]}]
+    with pytest.raises(JsonSchemaValueException) as exc:
+        validate([{'a': [1, 2]}, {'a': [1, 2]}])
+    assert exc.value.rule == 'uniqueItems'
+
+    deep_a, deep_b, deep_c = 1, 1, 2
+    for _ in range(1000):
+        deep_a = [deep_a]
+        deep_b = [deep_b]
+        deep_c = [deep_c]
+    assert validate([deep_a, deep_c]) == [deep_a, deep_c]
+    with pytest.raises(JsonSchemaValueException) as exc:
+        validate([deep_a, deep_b])
+    assert exc.value.rule == 'uniqueItems'

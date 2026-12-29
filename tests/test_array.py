@@ -1,6 +1,10 @@
+from decimal import Decimal
+import json
+from types import MappingProxyType
+
 import pytest
 
-from fastjsonschema import JsonSchemaDefinitionException, JsonSchemaValueException, compile
+from fastjsonschema import JsonSchemaDefinitionException, JsonSchemaValueException, JsonSchemaValuesException, compile, compile_to_code
 
 
 exc = JsonSchemaValueException('data must be array', value='{data}', name='data', definition='{definition}', rule='type')
@@ -111,6 +115,83 @@ def test_min_and_unique_items(asserter):
         'minItems': 1,
         'uniqueItems': True,
     }, value, value)
+
+
+@pytest.mark.parametrize('value, expected', [
+    ([{}, []], [{}, []]),
+    ([[], ()], JsonSchemaValueException('data must contain unique items', value='{data}', name='data', definition='{definition}', rule='uniqueItems')),
+    ([[[], []], [[[]]]], [[[], []], [[[]]]]),
+    ([{'a': 1}, [['a', 1]]], [{'a': 1}, [['a', 1]]]),
+    ([{'a': True}, {'a': 1}], [{'a': True}, {'a': 1}]),
+    ([{'a': False}, {'a': 0}], [{'a': False}, {'a': 0}]),
+    ([1, Decimal('1.0')], JsonSchemaValueException('data must contain unique items', value='{data}', name='data', definition='{definition}', rule='uniqueItems')),
+    ([True, Decimal('1.0')], [True, Decimal('1.0')]),
+    ([{1: 'a', 'b': 2}, {'b': 2, 1: 'a'}], JsonSchemaValueException('data must contain unique items', value='{data}', name='data', definition='{definition}', rule='uniqueItems')),
+    ([{(1, 2): 'x'}, {(1, 2): 'x'}], JsonSchemaValueException('data must contain unique items', value='{data}', name='data', definition='{definition}', rule='uniqueItems')),
+    ([MappingProxyType({'a': 1, 'b': 2}), {'b': 2, 'a': 1}], JsonSchemaValueException('data must contain unique items', value='{data}', name='data', definition='{definition}', rule='uniqueItems')),
+    ([True, [True]], [True, [True]]),
+])
+def test_unique_items_edge_cases(asserter, value, expected):
+    asserter({
+        'type': 'array',
+        'uniqueItems': True,
+    }, value, expected)
+
+
+@pytest.mark.parametrize('depth, from_json', [
+    (600, True),
+    (2000, False),
+])
+def test_unique_items_deeply_nested(depth, from_json):
+    validator = compile({'type': 'array', 'uniqueItems': True})
+
+    if from_json:
+        list_a = json.loads('[' * depth + '1' + ']' * depth)
+        list_b = json.loads('[' * depth + '1' + ']' * depth)
+        list_c = json.loads('[' * depth + '2' + ']' * depth)
+        dict_a = json.loads('{"a":' * depth + '1' + '}' * depth)
+        dict_b = json.loads('{"a":' * depth + '1' + '}' * depth)
+        dict_c = json.loads('{"a":' * depth + '2' + '}' * depth)
+    else:
+        list_a, list_b, list_c = 1, 1, 2
+        dict_a, dict_b, dict_c = 1, 1, 2
+        for _ in range(depth):
+            list_a = [list_a]
+            list_b = [list_b]
+            list_c = [list_c]
+            dict_a = {'a': dict_a}
+            dict_b = {'a': dict_b}
+            dict_c = {'a': dict_c}
+
+    assert validator([list_a, list_c]) == [list_a, list_c]
+    with pytest.raises(JsonSchemaValueException) as exc:
+        validator([list_a, list_b])
+    assert exc.value.rule == 'uniqueItems'
+
+    assert validator([dict_a, dict_c]) == [dict_a, dict_c]
+    with pytest.raises(JsonSchemaValueException) as exc:
+        validator([dict_a, dict_b])
+    assert exc.value.rule == 'uniqueItems'
+
+
+def test_unique_items_helper_emitted_once_and_fast_fail_false():
+    schema = {
+        'type': 'object',
+        'properties': {
+            'a': {'type': 'array', 'uniqueItems': True},
+            'b': {'$ref': '#/$defs/uniq'},
+        },
+        '$defs': {
+            'uniq': {'type': 'array', 'uniqueItems': True},
+        },
+    }
+    code = compile_to_code(schema)
+    assert code.count('def _is_unique(') == 1
+
+    validator = compile(schema, fast_fail=False)
+    with pytest.raises(JsonSchemaValuesException) as exc:
+        validator({'a': [1, 1], 'b': [2, 2]})
+    assert [err.rule for err in exc.value.errors] == ['uniqueItems', 'uniqueItems']
 
 
 @pytest.mark.parametrize('value, expected', [
