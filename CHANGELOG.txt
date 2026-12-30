@@ -1,5 +1,6 @@
 === UNRELEASED
 
+* Fixed fragment-only `$ref` resolution dropping a non-hierarchical base URI such as a URN, which made nested pointers unresolvable
 * Fixed `RefResolver` built without an explicit `store` sharing one cache for the whole process, so a `$ref` resolved to a schema of an unrelated document and the registered `handlers` were never called
 * Changed `$ref` resolution so a URI is never fetched implicitly: a scheme without a handler in `handlers` is refused with `JsonSchemaDefinitionException`, so a schema can no longer read a local file (`file:`) or open a network connection by itself
 * Fixed code generation injecting a custom format name as Python source (credit: Antoniarliando1)
