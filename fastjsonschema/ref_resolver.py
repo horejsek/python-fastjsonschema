@@ -110,7 +110,7 @@ class RefResolver:  # pylint: disable=too-many-instance-attributes
         self,
         base_uri: str,
         schema: dict[str, Any] | bool,
-        store: dict[str, Any] = {},
+        store: dict[str, Any] | None = None,
         cache: bool = True,
         handlers: Mapping[str, Callable[[str], Any]] = {},
         ref_siblings: bool = False,
@@ -118,11 +118,10 @@ class RefResolver:  # pylint: disable=too-many-instance-attributes
         """
         `base_uri` is URI of the referring document from the `schema`.
         `store` is an dictionary that will be used to cache the fetched schemas
-        (if `cache=True`).
-
-        Please notice that you can have caching problems when compiling schemas
-        with colliding `$ref`. To force overwriting use `cache=False` or
-        explicitly pass the `store` argument (with a brand new dictionary)
+        (if `cache=True`). A resolver gets a store of its own when none is
+        given, so the schemas one resolver walked or fetched are not visible to
+        another. Pass a `store` explicitly to share the cache between resolvers,
+        or `cache=False` not to fill it.
 
         `ref_siblings` walks the schemas next to a `$ref` as well, which is needed
         since draft 2019-09, where keywords next to `$ref` apply too.
@@ -130,11 +129,12 @@ class RefResolver:  # pylint: disable=too-many-instance-attributes
         self.base_uri = base_uri
         self.resolution_scope = base_uri
         self.schema = schema
-        self.store = store
+        self.store = {} if store is None else store
         self.cache = cache
         self.handlers = handlers
         self.ref_siblings = ref_siblings
         self._walked_uris: set[str] = set()
+        self._scope_names: dict[str, str] = {}
         self.walk(schema)
         self._walked_uris.add(normalize(base_uri) if base_uri else '')
 
@@ -229,10 +229,25 @@ class RefResolver:  # pylint: disable=too-many-instance-attributes
     def get_scope_name(self) -> str:
         """
         Get current scope and return it as a valid function name.
+
+        Every scope becomes one function in the generated module, so the name has
+        to identify the scope on its own. Lower-casing and mapping everything
+        outside ``[a-zA-Z0-9]`` to ``_`` lose information, so scopes that differ
+        only in case or in punctuation are kept apart with a counter.
         """
+        uri = self.get_uri()
+        if uri in self._scope_names:
+            return self._scope_names[uri]
         name = 'validate_' + unquote(self.resolution_scope).replace('~1', '_').replace('~0', '_').replace('"', '')
         name = re.sub(r'($[^a-zA-Z]|[^a-zA-Z0-9])', '_', name)
         name = name.lower().rstrip('_')
+        taken = set(self._scope_names.values())
+        if name in taken:
+            counter = 2
+            while '{}_{}'.format(name, counter) in taken:
+                counter += 1
+            name = '{}_{}'.format(name, counter)
+        self._scope_names[uri] = name
         return name
 
     def walk(self, node: dict[str, Any] | bool, depth: int = 0, rewrite_refs: bool = True) -> None:
