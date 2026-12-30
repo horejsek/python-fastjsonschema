@@ -1,7 +1,7 @@
 import pytest
 
 import fastjsonschema
-from fastjsonschema import JsonSchemaValueException
+from fastjsonschema import JsonSchemaValueException, JsonSchemaValuesException
 
 
 def _composition_example(composition="oneOf"):
@@ -168,3 +168,40 @@ def test_if_then_else_annotation_only_else():
     assert validator(42) == 42
     with pytest.raises(JsonSchemaValueException):
         validator("a")
+
+
+@pytest.mark.parametrize("fast_fail", [True, False])
+def test_if_then_else_long_chain(fast_fail):
+    schema = {"type": "null"}
+    for i in reversed(range(30)):
+        schema = {
+            "if": {"properties": {"kind": {"const": i}}},
+            "then": {"properties": {"value": {"const": i}}},
+            "else": schema,
+        }
+    schema["$schema"] = "http://json-schema.org/draft-07/schema"
+
+    code_state = {}
+    exec(fastjsonschema.compile_to_code(schema, fast_fail=fast_fail), code_state)
+    for validator in (fastjsonschema.compile(schema, fast_fail=fast_fail), code_state["validate"]):
+        for i in range(30):
+            assert validator({"kind": i, "value": i}) == {"kind": i, "value": i}
+            with pytest.raises((JsonSchemaValueException, JsonSchemaValuesException)):
+                validator({"kind": i, "value": i + 1})
+        with pytest.raises((JsonSchemaValueException, JsonSchemaValuesException)):
+            validator({"kind": 30, "value": 30})
+
+
+def test_if_then_else_nested_in_each_branch():
+    schema = {
+        "$schema": "http://json-schema.org/draft-07/schema",
+        "if": {"if": {"type": "string"}, "then": {"minLength": 2}, "else": {"minimum": 2}},
+        "then": {"if": {"type": "string"}, "else": {"maximum": 5}},
+        "else": {"if": {"type": "string"}, "then": {"const": "a"}, "else": {"const": 1}},
+    }
+    validator = fastjsonschema.compile(schema)
+    for value in ("ab", 3, "a", 1):
+        assert validator(value) == value
+    for value in ("b", 0, 6):
+        with pytest.raises(JsonSchemaValueException):
+            validator(value)

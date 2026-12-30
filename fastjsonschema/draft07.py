@@ -76,18 +76,18 @@ class CodeGeneratorDraft07(CodeGeneratorDraft06):
         Valid values are any between -10 and 0 or any multiplication of two.
         """
         with self.l('try:', optimize=False):
-            code_len = len(self._code)
-            # An else branch runs inside the except, where this error becomes its __context__.
-            with self.trial_validation(discard_errors='else' not in self._definition):
+            with self.trial_validation():
                 self.generate_func_code_block(
                     self._definition['if'],
                     self._variable,
                     self._variable_name,
                     clear_variables=True
                 )
-            if len(self._code) == code_len:
-                self.l('pass')
-        with self.l('except {}:', VALIDATION_EXCEPTIONS):
+            self.l('{variable}_if = True')
+        self.l('except {}: {variable}_if = False', VALIDATION_EXCEPTIONS)
+        # The branches are outside of the try, because Python allows only 20 nested blocks
+        # and a chain of else-if would run out of them.
+        with self.l('if not {variable}_if:'):
             if 'else' in self._definition:
                 code_len = len(self._code)
                 self.generate_func_code_block(
