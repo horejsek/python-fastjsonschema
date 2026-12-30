@@ -1,6 +1,6 @@
 import pytest
 
-from fastjsonschema import JsonSchemaValueException, compile
+from fastjsonschema import JsonSchemaValueException, RefResolver, compile
 
 
 definition = {
@@ -146,6 +146,27 @@ def test_swap_handlers():
     }
     validator2 = compile({"$ref": "sch://schema"}, handlers={"sch": repo2.__getitem__})
     assert validator2("hello world") is not None
+
+
+def test_default_store_is_not_shared_between_resolvers():
+    # A resolver built without an explicit store must not see what another one walked,
+    # or a $ref resolves to a schema of an unrelated document instead of being fetched.
+    first = RefResolver.from_schema({'$id': 'sch://registry', 'type': 'array'})
+    assert 'sch://registry' in first.store
+
+    fetched = []
+
+    def handler(uri):
+        fetched.append(uri)
+        return {'type': 'string'}
+
+    second = RefResolver.from_schema({'$ref': 'sch://registry'}, handlers={'sch': handler})
+    assert second.store is not first.store
+    assert 'sch://registry' not in second.store
+
+    with second.resolving('sch://registry') as schema:
+        assert schema == {'type': 'string'}
+    assert fetched == ['sch://registry']
 
 
 def test_relative_ref_in_remote_schema_is_resolved_once():
