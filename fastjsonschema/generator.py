@@ -1,6 +1,7 @@
 from collections import OrderedDict
 from contextlib import contextmanager
 from decimal import Decimal
+import math
 import re
 
 from .exceptions import JsonSchemaValueException, JsonSchemaValuesException, JsonSchemaDefinitionException
@@ -447,13 +448,31 @@ def repr_default(value):
     return repr(value)
 
 
-def repr_number(value):
+def is_finite_number(value):
+    """
+    Whether a number from the schema is finite. An ``int`` is always finite and
+    is not passed to ``math.isfinite``, which cannot convert a large one.
+    """
+    if isinstance(value, Decimal):
+        return value.is_finite()
+    if isinstance(value, float):
+        return math.isfinite(value)
+    return True
+
+
+def repr_number(value, keyword):
     """
     Renders a number from the schema as Python source.
 
     A ``Decimal`` stays a ``Decimal``. Written as a float literal it would be
     rounded, and ``Decimal('0.1')`` would then be smaller than the float ``0.1``.
+
+    A non-finite limit is refused instead. ``str(float('inf'))`` is ``'inf'``,
+    which is not a name in the generated code, and NaN compares false against
+    every value, so the comparison would let everything through.
     """
+    if not is_finite_number(value):
+        raise JsonSchemaDefinitionException('{} must be a finite number'.format(keyword))
     if isinstance(value, Decimal):
         return repr(value)
     return str(value)

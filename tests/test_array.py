@@ -312,6 +312,8 @@ def test_min_max_contains_with_boolean_and_zero(asserter, definition, value, exp
     ('minContains', 1.5),
     ('minContains', True),
     ('maxContains', 'two'),
+    ('minContains', float('inf')),
+    ('maxContains', float('nan')),
 ])
 def test_min_max_contains_invalid_definition(keyword, value):
     with pytest.raises(JsonSchemaDefinitionException, match=keyword + ' must be a non-negative integer'):

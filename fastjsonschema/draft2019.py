@@ -2,7 +2,7 @@ from collections import OrderedDict
 
 from .draft07 import CodeGeneratorDraft07
 from .exceptions import JsonSchemaDefinitionException
-from .generator import VALIDATION_EXCEPTIONS
+from .generator import VALIDATION_EXCEPTIONS, is_finite_number
 
 
 class CodeGeneratorDraft2019(CodeGeneratorDraft07):
@@ -110,8 +110,11 @@ class CodeGeneratorDraft2019(CodeGeneratorDraft07):
         min_contains = self._definition.get('minContains', 1)
         max_contains = self._definition.get('maxContains')
         for keyword, value in (('minContains', min_contains), ('maxContains', max_contains)):
-            if value is not None and (
-                isinstance(value, bool) or not isinstance(value, (int, float)) or value < 0 or value != int(value)
+            if value is None:
+                continue
+            if (
+                isinstance(value, bool) or not isinstance(value, (int, float))
+                or not is_finite_number(value) or value < 0 or value != int(value)
             ):
                 raise JsonSchemaDefinitionException('{} must be a non-negative integer'.format(keyword))
 
