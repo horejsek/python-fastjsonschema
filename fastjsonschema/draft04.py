@@ -181,7 +181,7 @@ class CodeGeneratorDraft04(CodeGenerator):
             return (
                 'isinstance({var}, (int, float, Decimal)) '
                 'and not isinstance({var}, bool) and {var} == {val}'
-            ).format(var=var, val=repr(value))
+            ).format(var=var, val=repr_default(value))
         if value is None:
             return '{var} is None'.format(var=var)
         if isinstance(value, str):
@@ -330,7 +330,7 @@ class CodeGeneratorDraft04(CodeGenerator):
             self.create_variable_with_length()
             if not isinstance(self._definition['minLength'], (int, float)):
                 raise JsonSchemaDefinitionException('minLength must be a number')
-            with self.l('if {variable}_len < {minLength}:'):
+            with self.l('if {variable}_len < {}:', repr_number(self._definition['minLength'], 'minLength')):
                 self.exc('{name} must be longer than or equal to {minLength} characters', rule='minLength')
 
     def generate_max_length(self):
@@ -338,7 +338,7 @@ class CodeGeneratorDraft04(CodeGenerator):
             self.create_variable_with_length()
             if not isinstance(self._definition['maxLength'], (int, float)):
                 raise JsonSchemaDefinitionException('maxLength must be a number')
-            with self.l('if {variable}_len > {maxLength}:'):
+            with self.l('if {variable}_len > {}:', repr_number(self._definition['maxLength'], 'maxLength')):
                 self.exc('{name} must be shorter than or equal to {maxLength} characters', rule='maxLength')
 
     def generate_pattern(self):
@@ -401,7 +401,7 @@ class CodeGeneratorDraft04(CodeGenerator):
         with self.l('if isinstance({variable}, (int, float, Decimal)) and not isinstance({variable}, bool):'):
             if not isinstance(self._definition['minimum'], (int, float, decimal.Decimal)):
                 raise JsonSchemaDefinitionException('minimum must be a number')
-            minimum = repr_number(self._definition['minimum'])
+            minimum = repr_number(self._definition['minimum'], 'minimum')
             if self._definition.get('exclusiveMinimum', False):
                 with self.l('if not {variable} > {}:', minimum):
                     self.exc('{name} must be bigger than {minimum}', rule='minimum')
@@ -413,7 +413,7 @@ class CodeGeneratorDraft04(CodeGenerator):
         with self.l('if isinstance({variable}, (int, float, Decimal)) and not isinstance({variable}, bool):'):
             if not isinstance(self._definition['maximum'], (int, float, decimal.Decimal)):
                 raise JsonSchemaDefinitionException('maximum must be a number')
-            maximum = repr_number(self._definition['maximum'])
+            maximum = repr_number(self._definition['maximum'], 'maximum')
             if self._definition.get('exclusiveMaximum', False):
                 with self.l('if not {variable} < {}:', maximum):
                     self.exc('{name} must be smaller than {maximum}', rule='maximum')
@@ -478,7 +478,7 @@ class CodeGeneratorDraft04(CodeGenerator):
             if not isinstance(self._definition['minItems'], (int, float)):
                 raise JsonSchemaDefinitionException('minItems must be a number')
             self.create_variable_with_length()
-            with self.l('if {variable}_len < {minItems}:'):
+            with self.l('if {variable}_len < {}:', repr_number(self._definition['minItems'], 'minItems')):
                 self.exc('{name} must contain at least {minItems} items', rule='minItems')
 
     def generate_max_items(self):
@@ -487,7 +487,7 @@ class CodeGeneratorDraft04(CodeGenerator):
             if not isinstance(self._definition['maxItems'], (int, float)):
                 raise JsonSchemaDefinitionException('maxItems must be a number')
             self.create_variable_with_length()
-            with self.l('if {variable}_len > {maxItems}:'):
+            with self.l('if {variable}_len > {}:', repr_number(self._definition['maxItems'], 'maxItems')):
                 self.exc('{name} must contain less than or equal to {maxItems} items', rule='maxItems')
 
     def generate_unique_items(self):
@@ -597,7 +597,10 @@ class CodeGeneratorDraft04(CodeGenerator):
             if not isinstance(self._definition['minProperties'], (int, float)):
                 raise JsonSchemaDefinitionException('minProperties must be a number')
             self.create_variable_with_length()
-            with self.l('if {variable}_len < {minProperties}:'):
+            with self.l(
+                'if {variable}_len < {}:',
+                repr_number(self._definition['minProperties'], 'minProperties'),
+            ):
                 self.exc('{name} must contain at least {minProperties} properties', rule='minProperties')
 
     def generate_max_properties(self):
@@ -606,7 +609,10 @@ class CodeGeneratorDraft04(CodeGenerator):
             if not isinstance(self._definition['maxProperties'], (int, float)):
                 raise JsonSchemaDefinitionException('maxProperties must be a number')
             self.create_variable_with_length()
-            with self.l('if {variable}_len > {maxProperties}:'):
+            with self.l(
+                'if {variable}_len > {}:',
+                repr_number(self._definition['maxProperties'], 'maxProperties'),
+            ):
                 self.exc('{name} must contain less than or equal to {maxProperties} properties', rule='maxProperties')
 
     def generate_required(self):

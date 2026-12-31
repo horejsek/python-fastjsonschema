@@ -511,3 +511,81 @@ def test_multiple_of_non_finite_in_any_of(multiple_of_compiler, value):
 def test_multiple_of_rejects_invalid_schema_divisor(bad_divisor):
     with pytest.raises(JsonSchemaDefinitionException):
         compile({'multipleOf': bad_divisor})
+
+
+NON_FINITE_NUMBERS = [
+    float('nan'),
+    float('inf'),
+    float('-inf'),
+    decimal.Decimal('NaN'),
+    decimal.Decimal('sNaN'),
+    decimal.Decimal('Infinity'),
+    decimal.Decimal('-Infinity'),
+]
+
+
+@pytest.mark.parametrize('schema_version, keyword', [
+    ('04', 'minimum'),
+    ('04', 'maximum'),
+    ('06', 'minimum'),
+    ('06', 'maximum'),
+    ('06', 'exclusiveMinimum'),
+    ('06', 'exclusiveMaximum'),
+])
+@pytest.mark.parametrize('limit', NON_FINITE_NUMBERS)
+def test_bounds_reject_non_finite_schema_limits(schema_version, keyword, limit):
+    definition = {
+        '$schema': 'http://json-schema.org/draft-{}/schema'.format(schema_version),
+        keyword: limit,
+    }
+    with pytest.raises(JsonSchemaDefinitionException, match=keyword + ' must be a finite number'):
+        compile(definition)
+
+
+@pytest.mark.parametrize('keyword', [
+    'minLength',
+    'maxLength',
+    'minItems',
+    'maxItems',
+    'minProperties',
+    'maxProperties',
+])
+@pytest.mark.parametrize('limit', [float('nan'), float('inf'), float('-inf')])
+def test_size_limits_reject_non_finite_schema_limits(keyword, limit):
+    with pytest.raises(JsonSchemaDefinitionException, match=keyword + ' must be a finite number'):
+        compile({keyword: limit})
+
+
+@pytest.mark.parametrize('schema_version, keyword', [
+    ('04', 'enum'),
+    ('06', 'enum'),
+    ('06', 'const'),
+    ('07', 'const'),
+])
+@pytest.mark.parametrize('value', [float('inf'), float('-inf')])
+@pytest.mark.parametrize('generated', (False, True))
+def test_enum_and_const_compare_non_finite_values(generated, schema_version, keyword, value):
+    definition = {
+        '$schema': 'http://json-schema.org/draft-{}/schema'.format(schema_version),
+        keyword: [value] if keyword == 'enum' else value,
+    }
+    if generated:
+        namespace = {}
+        exec(compile_to_code(definition), namespace)
+        validator = namespace['validate']
+    else:
+        validator = compile(definition)
+
+    assert validator(value) == value
+    with pytest.raises(JsonSchemaValueException):
+        validator(0)
+
+
+@pytest.mark.parametrize('keyword', ['enum', 'const'])
+def test_enum_and_const_never_match_nan(keyword):
+    validator = compile({
+        '$schema': 'http://json-schema.org/draft-06/schema',
+        keyword: [float('nan')] if keyword == 'enum' else float('nan'),
+    })
+    with pytest.raises(JsonSchemaValueException):
+        validator(float('nan'))
