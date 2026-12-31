@@ -127,3 +127,65 @@ def generate_deeply_nested_schema(depth):
     for _ in range(depth):
         schema = {'properties': {'a': schema}}
     return schema
+
+
+@pytest.mark.parametrize('key', ['definition_rule', 'variable', 'name', 'rule', 'definition', 'errors'])
+@pytest.mark.parametrize('detailed_exceptions', [True, False])
+@pytest.mark.parametrize('fast_fail', [True, False])
+def test_schema_key_named_after_template_placeholder_is_not_interpolated(key, detailed_exceptions, fast_fail):
+    # A schema key must never become an addressable {field} of a code template;
+    # otherwise a quote-containing value breaks out of a string literal in the
+    # generated source.
+    payload = '" + str(1234+5678) + "'
+    value = {
+        'properties': {
+            'a': {
+                key: payload,
+                'const': 'x',
+            },
+        },
+    }
+    code = '\n'.join(compile_to_code(
+        value, detailed_exceptions=detailed_exceptions, fast_fail=fast_fail))
+    assert payload not in code
+    assert '1234+5678' not in code
+
+    validator = compile(value, detailed_exceptions=detailed_exceptions, fast_fail=fast_fail)
+    with pytest.raises(JsonSchemaException) as exc:
+        validator({'a': 'not-x'})
+    if fast_fail:
+        errors = [exc.value]
+    else:
+        errors = exc.value.errors
+    assert errors[0].message == 'data.a must be same as const definition: x'
+    if detailed_exceptions and fast_fail:
+        assert errors[0].rule == 'const'
+
+
+@pytest.mark.parametrize('custom_format', [
+    lambda value: value == 'a',
+    r'^a$',
+])
+def test_custom_format_name_is_not_generated_as_code(custom_format):
+    # A format name is a mapping key and a schema string, never Python source.
+    # The conditional expression below used to be copied into the generated
+    # validator, where print() ran while the format was being looked up.
+    format_name = 'x" if print("pwned") else "y'
+    schema = {'type': 'string', 'format': format_name}
+    formats = {format_name: custom_format, 'y': custom_format}
+
+    tree = ast.parse(compile_to_code(schema, formats=formats))
+    print_calls = [
+        node for node in ast.walk(tree)
+        if isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Name)
+        and node.func.id == 'print'
+    ]
+    assert print_calls == []
+
+    validator = compile(schema, formats=formats)
+    assert validator('a') == 'a'
+    with pytest.raises(JsonSchemaValueException) as exc:
+        validator('b')
+    assert exc.value.message == 'data must be {}'.format(format_name)
+    assert exc.value.rule == 'format'

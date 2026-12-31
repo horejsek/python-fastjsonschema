@@ -1,5 +1,5 @@
 import decimal
-from .draft04 import CodeGeneratorDraft04, JSON_TYPE_TO_PYTHON_TYPE
+from .draft04 import CONTROL_CHARS_REGEX, CodeGeneratorDraft04, JSON_TYPE_TO_PYTHON_TYPE
 from .exceptions import JsonSchemaDefinitionException
 from .generator import VALIDATION_EXCEPTIONS, enforce_list, repr_number
 
@@ -16,7 +16,10 @@ URI_TEMPLATE_VARSPEC_REGEX = (
 class CodeGeneratorDraft06(CodeGeneratorDraft04):
     FORMAT_REGEXS = dict(CodeGeneratorDraft04.FORMAT_REGEXS, **{
         'json-pointer': r'^(/(([^/~])|(~[01]))*)*\Z',
-        'uri-reference': r'^(\w+:(\/?\/?))?[^#\\\s]*(#[^\\\s]*)?\Z',
+        'uri-reference': (
+            r'^(\w+:(\/?\/?))?[^#\\\s' + CONTROL_CHARS_REGEX + r']*'
+            r'(#[^\\\s' + CONTROL_CHARS_REGEX + r']*)?\Z'
+        ),
         'uri-template': (
             # literals: RFC 6570 section 2.1 without DEL (%x7F), and with the apostrophe (%x27)
             # put back by erratum 6937

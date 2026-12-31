@@ -71,32 +71,33 @@ def resolve_path(schema: Any, fragment: str) -> Any:
     return schema
 
 
+def join_uri(base: str, ref: str) -> str:
+    """Resolve a reference without dropping a non-hierarchical base for a fragment."""
+    if ref.startswith('#'):
+        return urlparse.urldefrag(base)[0] + ref
+    return urlparse.urljoin(base, ref)
+
+
 def normalize(uri: str) -> str:
     return urlparse.urlsplit(uri).geturl()
 
 
 def resolve_remote(uri: str, handlers: Mapping[str, Callable[[str], Any]]) -> Any:
     """
-    Resolve a remote ``uri``.
+    Resolve a remote ``uri`` through the handler registered for its scheme.
 
-    .. note::
-
-        urllib library is used to fetch requests from the remote ``uri``
-        if handlers does notdefine otherwise.
+    Nothing is fetched implicitly. A scheme without a handler is refused, so a
+    schema cannot make the library read a local file (``file:``) or open a
+    network connection by itself, and a ``$ref`` cannot block the caller on an
+    unresponsive host. Register the schemes you trust in ``handlers``.
     """
     scheme = urlparse.urlsplit(uri).scheme
-    if scheme in handlers:
-        result = handlers[scheme](uri)
-    else:
-        from urllib.request import urlopen
-
-        with urlopen(uri) as response:
-            encoding = response.info().get_content_charset() or 'utf-8'
-            try:
-                result = json.loads(response.read().decode(encoding),)
-            except ValueError as exc:
-                raise JsonSchemaDefinitionException('{} failed to decode'.format(uri)) from exc
-    return result
+    if scheme not in handlers:
+        raise JsonSchemaDefinitionException(
+            'No handler registered for the {!r} scheme of {!r}; pass one in '
+            'handlers to resolve remote references.'.format(scheme, uri)
+        )
+    return handlers[scheme](uri)
 
 
 class RefResolver:  # pylint: disable=too-many-instance-attributes
@@ -109,7 +110,7 @@ class RefResolver:  # pylint: disable=too-many-instance-attributes
         self,
         base_uri: str,
         schema: dict[str, Any] | bool,
-        store: dict[str, Any] = {},
+        store: dict[str, Any] | None = None,
         cache: bool = True,
         handlers: Mapping[str, Callable[[str], Any]] = {},
         ref_siblings: bool = False,
@@ -117,11 +118,10 @@ class RefResolver:  # pylint: disable=too-many-instance-attributes
         """
         `base_uri` is URI of the referring document from the `schema`.
         `store` is an dictionary that will be used to cache the fetched schemas
-        (if `cache=True`).
-
-        Please notice that you can have caching problems when compiling schemas
-        with colliding `$ref`. To force overwriting use `cache=False` or
-        explicitly pass the `store` argument (with a brand new dictionary)
+        (if `cache=True`). A resolver gets a store of its own when none is
+        given, so the schemas one resolver walked or fetched are not visible to
+        another. Pass a `store` explicitly to share the cache between resolvers,
+        or `cache=False` not to fill it.
 
         `ref_siblings` walks the schemas next to a `$ref` as well, which is needed
         since draft 2019-09, where keywords next to `$ref` apply too.
@@ -129,11 +129,12 @@ class RefResolver:  # pylint: disable=too-many-instance-attributes
         self.base_uri = base_uri
         self.resolution_scope = base_uri
         self.schema = schema
-        self.store = store
+        self.store = {} if store is None else store
         self.cache = cache
         self.handlers = handlers
         self.ref_siblings = ref_siblings
         self._walked_uris: set[str] = set()
+        self._scope_names: dict[str, str] = {}
         self.walk(schema)
         self._walked_uris.add(normalize(base_uri) if base_uri else '')
 
@@ -160,7 +161,7 @@ class RefResolver:  # pylint: disable=too-many-instance-attributes
         Context manager to handle current scope.
         """
         old_scope = self.resolution_scope
-        self.resolution_scope = urlparse.urljoin(old_scope, scope)
+        self.resolution_scope = join_uri(old_scope, scope)
         try:
             yield
         finally:
@@ -172,7 +173,7 @@ class RefResolver:  # pylint: disable=too-many-instance-attributes
         Context manager which resolves a JSON ``ref`` and enters the
         resolution scope of this ref.
         """
-        new_uri = urlparse.urljoin(self.resolution_scope, ref)
+        new_uri = join_uri(self.resolution_scope, ref)
         uri, fragment = urlparse.urldefrag(new_uri)
 
         document_uri = uri or self.base_uri
@@ -192,7 +193,7 @@ class RefResolver:  # pylint: disable=too-many-instance-attributes
             with self.in_scope(document_uri):
                 self._ensure_walked(document_uri, schema)
                 if fragment and not fragment.startswith('/'):
-                    plain_name = normalize(urlparse.urljoin(document_uri, '#' + fragment))
+                    plain_name = normalize(join_uri(document_uri, '#' + fragment))
                     if plain_name in self.store:
                         yield self.store[plain_name]
                         return
@@ -228,10 +229,25 @@ class RefResolver:  # pylint: disable=too-many-instance-attributes
     def get_scope_name(self) -> str:
         """
         Get current scope and return it as a valid function name.
+
+        Every scope becomes one function in the generated module, so the name has
+        to identify the scope on its own. Lower-casing and mapping everything
+        outside ``[a-zA-Z0-9]`` to ``_`` lose information, so scopes that differ
+        only in case or in punctuation are kept apart with a counter.
         """
+        uri = self.get_uri()
+        if uri in self._scope_names:
+            return self._scope_names[uri]
         name = 'validate_' + unquote(self.resolution_scope).replace('~1', '_').replace('~0', '_').replace('"', '')
         name = re.sub(r'($[^a-zA-Z]|[^a-zA-Z0-9])', '_', name)
         name = name.lower().rstrip('_')
+        taken = set(self._scope_names.values())
+        if name in taken:
+            counter = 2
+            while '{}_{}'.format(name, counter) in taken:
+                counter += 1
+            name = '{}_{}'.format(name, counter)
+        self._scope_names[uri] = name
         return name
 
     def walk(self, node: dict[str, Any] | bool, depth: int = 0, rewrite_refs: bool = True) -> None:
@@ -248,7 +264,7 @@ class RefResolver:  # pylint: disable=too-many-instance-attributes
         elif '$ref' in node and isinstance(node['$ref'], str):
             if rewrite_refs:
                 ref = node['$ref']
-                node['$ref'] = urlparse.urljoin(self.resolution_scope, ref)
+                node['$ref'] = join_uri(self.resolution_scope, ref)
             if self.ref_siblings:
                 self._walk_ref_siblings(node, depth, rewrite_refs)
         elif ('$id' in node or 'id' in node) and isinstance(get_id(node), str):

@@ -65,6 +65,10 @@ def test_min_items(asserter, value, expected):
     ([[1, 2], [1, 2]], JsonSchemaValueException('data must contain unique items', value='{data}', name='data', definition='{definition}', rule='uniqueItems')),
     ([{'a': {'b': {'c': [1, 2]}}}, {'a': {'b': {'c': [1, 2]}}}], JsonSchemaValueException('data must contain unique items', value='{data}', name='data', definition='{definition}', rule='uniqueItems')),
     ([{'a': {'b': {'c': [2, 1]}}}, {'a': {'b': {'c': [1, 2]}}}], [{'a': {'b': {'c': [2, 1]}}}, {'a': {'b': {'c': [1, 2]}}}]),
+    ([({'a': 1},), ({'a': 1},)], JsonSchemaValueException('data must contain unique items', value='{data}', name='data', definition='{definition}', rule='uniqueItems')),
+    ([([1],), ([1],)], JsonSchemaValueException('data must contain unique items', value='{data}', name='data', definition='{definition}', rule='uniqueItems')),
+    ([({'a': 1},), ({'b': 2},)], [({'a': 1},), ({'b': 2},)]),
+    ([([1],), ([2],)], [([1],), ([2],)]),
 ])
 def test_unique_items(asserter, value, expected):
     asserter({

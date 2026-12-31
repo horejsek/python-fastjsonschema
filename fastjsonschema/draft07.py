@@ -1,4 +1,4 @@
-from .draft04 import DATE_REGEX
+from .draft04 import CONTROL_CHARS_REGEX, DATE_REGEX, URI_SCHEME_REGEX
 from .draft06 import CodeGeneratorDraft06
 from .generator import VALIDATION_EXCEPTIONS
 
@@ -9,7 +9,9 @@ from .generator import VALIDATION_EXCEPTIONS
 # fullwidth ones such as U+FF0F) are not. IDNA2008 context rules are not checked.
 IDN_ALNUM_REGEX = r'[^\W_]'
 IDN_MARK_REGEX = (
-    r'[\u0300-\u036f\u0483-\u0489\u0591-\u05c7\u0610-\u061a\u064b-\u065f\u0670\u06d6-\u06ed'
+    # `(?![^\W_])`: a letter or digit can match only the first alternative, so
+    # characters in the overlapping ranges below cannot cause backtracking.
+    r'(?![^\W_])[\u0300-\u036f\u0483-\u0489\u0591-\u05c7\u0610-\u061a\u064b-\u065f\u0670\u06d6-\u06ed'
     r'\u0900-\u0dff\u0e00-\u0eff\u0f00-\u0fff\u1000-\u109f\u1780-\u17ff\u3099\u309a]'
 )
 IDN_LABEL_REGEX = (
@@ -21,16 +23,22 @@ IDN_LABEL_REGEX = (
 class CodeGeneratorDraft07(CodeGeneratorDraft06):
     FORMAT_REGEXS = dict(CodeGeneratorDraft06.FORMAT_REGEXS, **{
         'date': r'^(?:' + DATE_REGEX + r')\Z',
-        'iri': r'^\w+:(\/?\/?)[^\s]+\Z',
-        'iri-reference': r'^(\w+:(\/?\/?))?[^#\\\s]*(#[^\\\s]*)?\Z',
-        'idn-email': r'^[^@]+@(?=[^@][^@.]*\.[^@])[^@]+\Z',
+        'iri': r'^' + URI_SCHEME_REGEX + r':(\/?\/?)[^\s' + CONTROL_CHARS_REGEX + r']+\Z',
+        'iri-reference': (
+            r'^(\w+:(\/?\/?))?[^#\\\s' + CONTROL_CHARS_REGEX + r']*'
+            r'(#[^\\\s' + CONTROL_CHARS_REGEX + r']*)?\Z'
+        ),
+        'idn-email': (
+            r'^[^@' + CONTROL_CHARS_REGEX + r']+'
+            r'@(?=[^@][^@.]*\.[^@])[^@' + CONTROL_CHARS_REGEX + r']+\Z'
+        ),
         # pylint: disable=line-too-long
         'idn-hostname': r'^(?:' + IDN_LABEL_REGEX + r'\.)*' + IDN_LABEL_REGEX + r'\Z',
         'relative-json-pointer': r'^(?:0|[1-9][0-9]*)(?:#|(?:\/(?:[^~/]|~0|~1)*)*)\Z',
         #'regex': r'',
         'time': (
             r'^(?P<hour>[01]?[0-9]|2[0-3]):(?P<minute>[0-5]?[0-9])'
-            r'(?::(?P<second>[0-5]?[0-9]|60)(?:\.(?P<microsecond>[0-9]{1,6}))?'
+            r'(?::(?P<second>[0-5]?[0-9]|60)(?:\.(?P<microsecond>[0-9]+))?'
             r'([zZ]|[+-](?:[01][0-9]|2[0-3]):[0-5][0-9])?)?\Z'
         ),
     })
