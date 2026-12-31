@@ -176,6 +176,16 @@ class CodeGeneratorDraft07(CodeGeneratorDraft06):
         with self.l('if isinstance({content}, str):', content=content):
             with self.l('try:'):
                 self.l('import json')
-                self.l('json.loads({content})', content=content)
+                # json.loads() also accepts the Python constants NaN, Infinity
+                # and -Infinity, which are not JSON (RFC 8259). parse_constant
+                # is called for exactly those three, so reject them there
+                # instead of scanning the text, where the same words are fine
+                # inside a string.
+                with self.l('def _reject_json_constant(constant):'):
+                    self.l('raise ValueError(constant)')
+                self.l(
+                    'json.loads({content}, parse_constant=_reject_json_constant)',
+                    content=content,
+                )
             with self.l('except Exception:'):
                 self.exc('{name} must be valid JSON')
