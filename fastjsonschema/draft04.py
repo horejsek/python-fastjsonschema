@@ -5,6 +5,72 @@ from .exceptions import JsonSchemaDefinitionException
 from .generator import VALIDATION_EXCEPTIONS, CodeGenerator, enforce_list, repr_default, repr_number
 
 
+_UNIQUE_ITEMS_HELPER = (
+    '_U_BOOL, _U_LIST, _U_LIST_END, _U_DICT, _U_DICT_END, _U_KEY = (object() for _ in range(6))',
+    '',
+    '',
+    'def _unique_sort_key(pair):',
+    '    key = pair[0]',
+    '    if isinstance(key, (int, float, Decimal)):',
+    '        return (1, 0) if key != key else (0, key)',
+    '    if isinstance(key, str):',
+    '        return (2, key)',
+    '    if key is None:',
+    '        return (3, 0)',
+    '    return (4, type(key).__qualname__, repr(key))',
+    '',
+    '',
+    'def _is_unique(items):',
+    '    seen = set()',
+    '    for item in items:',
+    '        item_type = type(item)',
+    '        if item_type is int or item_type is str or item_type is float or item is None:',
+    '            key = item',
+    '        elif item_type is bool:',
+    '            key = (_U_BOOL, item)',
+    '        elif isinstance(item, (dict, list, tuple)) or hasattr(item, "items"):',
+    '            tokens = []',
+    '            stack = [item]',
+    '            while stack:',
+    '                val = stack.pop()',
+    '                if val is _U_KEY:',
+    '                    tokens.append(stack.pop())',
+    '                elif val is _U_LIST_END or val is _U_DICT_END:',
+    '                    tokens.append(val)',
+    '                else:',
+    '                    val_type = type(val)',
+    '                    if val_type is int or val_type is str or val_type is float or val is None:',
+    '                        tokens.append(val)',
+    '                    elif val_type is bool:',
+    '                        tokens.append(_U_BOOL)',
+    '                        tokens.append(val)',
+    '                    elif isinstance(val, (list, tuple)):',
+    '                        tokens.append(_U_LIST)',
+    '                        stack.append(_U_LIST_END)',
+    '                        stack.extend(reversed(val))',
+    '                    elif isinstance(val, dict) or hasattr(val, "items"):',
+    '                        tokens.append(_U_DICT)',
+    '                        stack.append(_U_DICT_END)',
+    '                        try:',
+    '                            pairs = sorted(val.items(), reverse=True)',
+    '                        except (TypeError, ArithmeticError):',
+    '                            pairs = sorted(val.items(), key=_unique_sort_key, reverse=True)',
+    '                        for k, v in pairs:',
+    '                            stack.append(v)',
+    '                            stack.append(k)',
+    '                            stack.append(_U_KEY)',
+    '                    else:',
+    '                        tokens.append(val)',
+    '            key = tuple(tokens)',
+    '        else:',
+    '            key = item',
+    '        if key in seen:',
+    '            return False',
+    '        seen.add(key)',
+    '    return True',
+)
+
+
 JSON_TYPE_TO_PYTHON_TYPE = {
     'null': 'NoneType',
     'boolean': 'bool',
@@ -491,36 +557,14 @@ class CodeGeneratorDraft04(CodeGenerator):
                 self.exc('{name} must contain less than or equal to {maxItems} items', rule='maxItems')
 
     def generate_unique_items(self):
-        """
-        With Python 3.4 module ``timeit`` recommended this solutions:
-
-        .. code-block:: python
-
-            >>> timeit.timeit("len(x) > len(set(x))", "x=range(100)+range(100)", number=100000)
-            0.5839540958404541
-            >>> timeit.timeit("len({}.fromkeys(x)) == len(x)", "x=range(100)+range(100)", number=100000)
-            0.7094449996948242
-            >>> timeit.timeit("seen = set(); any(i in seen or seen.add(i) for i in x)", "x=range(100)+range(100)", number=100000)
-            2.0819358825683594
-            >>> timeit.timeit("np.unique(x).size == len(x)", "x=range(100)+range(100); import numpy as np", number=100000)
-            2.1439831256866455
-        """
         unique_definition = self._definition['uniqueItems']
         if not unique_definition:
             return
 
+        self._helpers['unique_items'] = _UNIQUE_ITEMS_HELPER
         self.create_variable_is_list()
         with self.l('if {variable}_is_list:'):
-            self.l(
-                'def fn(var): '
-                'return frozenset(dict((k, fn(v)) '
-                'for k, v in var.items()).items()) '
-                'if hasattr(var, "items") else tuple(fn(v) '
-                'for v in var) '
-                'if isinstance(var, (dict, list, tuple)) else (bool, var) '
-                'if isinstance(var, bool) else var')
-            self.create_variable_with_length()
-            with self.l('if {variable}_len > len(set(fn({variable}_x) for {variable}_x in {variable})):'):
+            with self.l('if not _is_unique({variable}):'):
                 self.exc('{name} must contain unique items', rule='uniqueItems')
 
     def generate_items(self):
