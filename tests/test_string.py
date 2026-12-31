@@ -189,3 +189,63 @@ def test_pattern_after_a_content_keyword_matches_the_string(schema_version, cont
 def test_content_keywords_return_the_value_unchanged(schema_version, content_keyword, value):
     validator = compile_schema(dict(content_keyword, **{'$schema': schema_version}))
     assert validator(value) == value
+
+
+@pytest.mark.parametrize('schema_version', [
+    'http://json-schema.org/draft-07/schema',
+    'https://json-schema.org/draft/2019-09/schema',
+])
+@pytest.mark.parametrize('value', [
+    # json.loads() accepts these Python constants, but they are not JSON.
+    'NaN',
+    'Infinity',
+    '-Infinity',
+    '{"a": NaN}',
+    '[Infinity]',
+    b'NaN',
+])
+def test_content_media_type_json_rejects_python_constants(schema_version, value):
+    validator = compile_schema({
+        '$schema': schema_version,
+        'contentMediaType': 'application/json',
+    })
+    with pytest.raises(JsonSchemaValueException) as exc_info:
+        validator(value)
+    assert exc_info.value.message == 'data must be valid JSON'
+
+
+@pytest.mark.parametrize('schema_version', [
+    'http://json-schema.org/draft-07/schema',
+    'https://json-schema.org/draft/2019-09/schema',
+])
+def test_content_media_type_json_rejects_base64_python_constant(schema_version):
+    validator = compile_schema({
+        '$schema': schema_version,
+        'contentEncoding': 'base64',
+        'contentMediaType': 'application/json',
+    })
+    assert validator(base64.b64encode(b'{"a": 1}').decode())
+    with pytest.raises(JsonSchemaValueException) as exc_info:
+        validator(base64.b64encode(b'{"a": NaN}').decode())
+    assert exc_info.value.message == 'data must be valid JSON'
+
+
+@pytest.mark.parametrize('schema_version', [
+    'http://json-schema.org/draft-07/schema',
+    'https://json-schema.org/draft/2019-09/schema',
+])
+@pytest.mark.parametrize('value', [
+    '{"a": 1}',
+    # The same words inside a string are ordinary JSON.
+    '[1, 2.5, "NaN", "Infinity", null, true]',
+    '"-Infinity"',
+    # A JSON number that overflows float is still a JSON number.
+    '1e999',
+    b'{"a": 1}',
+])
+def test_content_media_type_json_accepts_json(schema_version, value):
+    validator = compile_schema({
+        '$schema': schema_version,
+        'contentMediaType': 'application/json',
+    })
+    assert validator(value) == value
