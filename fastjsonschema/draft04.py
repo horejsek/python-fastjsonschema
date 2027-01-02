@@ -169,10 +169,10 @@ class CodeGeneratorDraft04(CodeGenerator):
         matches = ' or '.join(self._enum_value_matches(self._variable, value) for value in enum)
         if matches:
             with self.l('if not ({}):', matches):
-                self.exc('{name} must be one of {}', self.e(enum), rule='enum')
+                self.exc('{name} must be one of {}', enum, rule='enum')
         else:
             with self.l('if True:'):
-                self.exc('{name} must be one of {}', self.e(enum), rule='enum')
+                self.exc('{name} must be one of {}', enum, rule='enum')
 
     def _enum_value_matches(self, var, value):
         if isinstance(value, bool):
@@ -291,8 +291,8 @@ class CodeGeneratorDraft04(CodeGenerator):
                 self.l('except {}: pass', VALIDATION_EXCEPTIONS)
 
         with self.l('if {variable}_one_of_count{count} != 1:', count=count):
-            dynamic = '" (" + str({variable}_one_of_count{}) + " matches found)"'
-            self.exc('{name} must be valid exactly by one definition', count, append_to_msg=dynamic, rule='oneOf')
+            dynamic = '" (" + str({{variable}}_one_of_count{}) + " matches found)"'.format(count)
+            self.exc('{name} must be valid exactly by one definition', append_to_msg=dynamic, rule='oneOf')
 
     def generate_not(self):
         """
@@ -330,25 +330,24 @@ class CodeGeneratorDraft04(CodeGenerator):
             self.create_variable_with_length()
             if not isinstance(self._definition['minLength'], (int, float)):
                 raise JsonSchemaDefinitionException('minLength must be a number')
-            with self.l('if {variable}_len < {minLength}:'):
-                self.exc('{name} must be longer than or equal to {minLength} characters', rule='minLength')
+            with self.l('if {variable}_len < {}:', repr_number(self._definition['minLength'])):
+                self.exc('{name} must be longer than or equal to {} characters', self._definition['minLength'], rule='minLength')
 
     def generate_max_length(self):
         with self.l('if isinstance({variable}, str):'):
             self.create_variable_with_length()
             if not isinstance(self._definition['maxLength'], (int, float)):
                 raise JsonSchemaDefinitionException('maxLength must be a number')
-            with self.l('if {variable}_len > {maxLength}:'):
-                self.exc('{name} must be shorter than or equal to {maxLength} characters', rule='maxLength')
+            with self.l('if {variable}_len > {}:', repr_number(self._definition['maxLength'])):
+                self.exc('{name} must be shorter than or equal to {} characters', self._definition['maxLength'], rule='maxLength')
 
     def generate_pattern(self):
         with self.l('if isinstance({variable}, str):'):
             pattern = self._definition['pattern']
-            safe_pattern = self.e(pattern)
             end_of_string_fixed_pattern = _fix_pattern(pattern)
             self._compile_regexps[pattern] = re.compile(end_of_string_fixed_pattern)
             with self.l('if not REGEX_PATTERNS[{}].search({variable}):', repr(pattern)):
-                self.exc('{name} must match pattern {}', safe_pattern, rule='pattern')
+                self.exc('{name} must match pattern {}', pattern, rule='pattern')
 
     def generate_format(self):
         """
@@ -373,7 +372,7 @@ class CodeGeneratorDraft04(CodeGenerator):
                     self._generate_format(format_, format_ + '_re_pattern', custom_format)
                 else:
                     with self.l('if not custom_formats[{}]({variable}):', repr(format_)):
-                        self.exc('{name} must be {}', self.e(format_), rule='format')
+                        self.exc('{name} must be {}', format_, rule='format')
             elif format_ in self.FORMAT_REGEXS:
                 format_regex = self.FORMAT_REGEXS[format_]
                 self._generate_format(format_, format_ + '_re_pattern', format_regex)
@@ -395,7 +394,7 @@ class CodeGeneratorDraft04(CodeGenerator):
             # all of it. The built-in ones are anchored already; a custom one from
             # `formats` does not have to be.
             with self.l('if not REGEX_PATTERNS[{}].fullmatch({variable}):', repr(regexp_name)):
-                self.exc('{name} must be {}', self.e(format_name), rule='format')
+                self.exc('{name} must be {}', format_name, rule='format')
 
     def generate_minimum(self):
         with self.l('if isinstance({variable}, (int, float, Decimal)) and not isinstance({variable}, bool):'):
@@ -404,10 +403,10 @@ class CodeGeneratorDraft04(CodeGenerator):
             minimum = repr_number(self._definition['minimum'])
             if self._definition.get('exclusiveMinimum', False):
                 with self.l('if not {variable} > {}:', minimum):
-                    self.exc('{name} must be bigger than {minimum}', rule='minimum')
+                    self.exc('{name} must be bigger than {}', self._definition['minimum'], rule='minimum')
             else:
                 with self.l('if not {variable} >= {}:', minimum):
-                    self.exc('{name} must be bigger than or equal to {minimum}', rule='minimum')
+                    self.exc('{name} must be bigger than or equal to {}', self._definition['minimum'], rule='minimum')
 
     def generate_maximum(self):
         with self.l('if isinstance({variable}, (int, float, Decimal)) and not isinstance({variable}, bool):'):
@@ -416,10 +415,10 @@ class CodeGeneratorDraft04(CodeGenerator):
             maximum = repr_number(self._definition['maximum'])
             if self._definition.get('exclusiveMaximum', False):
                 with self.l('if not {variable} < {}:', maximum):
-                    self.exc('{name} must be smaller than {maximum}', rule='maximum')
+                    self.exc('{name} must be smaller than {}', self._definition['maximum'], rule='maximum')
             else:
                 with self.l('if not {variable} <= {}:', maximum):
-                    self.exc('{name} must be smaller than or equal to {maximum}', rule='maximum')
+                    self.exc('{name} must be smaller than or equal to {}', self._definition['maximum'], rule='maximum')
 
     def generate_multiple_of(self):
         multiple_of = self._definition['multipleOf']
@@ -438,8 +437,8 @@ class CodeGeneratorDraft04(CodeGenerator):
             # Integer division through a float loses precision or can overflow.
             if isinstance(multiple_of, int) and len(d_digits) <= 4000 and d_exp <= 4000:
                 with self.l('if isinstance({variable}, int):'):
-                    with self.l('if {variable} % {multipleOf} != 0:'):
-                        self.exc('{name} must be multiple of {multipleOf}', rule='multipleOf')
+                    with self.l('if {variable} % {} != 0:', repr_number(multiple_of)):
+                        self.exc('{name} must be multiple of {}', multiple_of, rule='multipleOf')
                 with self.l('else:'):
                     self._generate_multiple_of_decimal(d_int_expr, d_exp, allow_int=False)
             else:
@@ -455,14 +454,14 @@ class CodeGeneratorDraft04(CodeGenerator):
         else:
             self._generate_decimal_mantissa()
         with self.l('if {variable}_v_int is None:'):
-            self.exc('{name} must be multiple of {multipleOf}', rule='multipleOf')
+            self.exc('{name} must be multiple of {}', self._definition['multipleOf'], rule='multipleOf')
         with self.l('elif {variable}_v_int:'):
             self.l('{variable}_exp = {variable}_v_exp - ({})', d_exp)
             with self.l('if {variable}_exp >= 0:'):
                 with self.l('if ({variable}_v_int * pow(10, {variable}_exp, {variable}_d_int)) % {variable}_d_int != 0:'):
-                    self.exc('{name} must be multiple of {multipleOf}', rule='multipleOf')
+                    self.exc('{name} must be multiple of {}', self._definition['multipleOf'], rule='multipleOf')
             with self.l('elif {variable}_v_int.bit_length() <= 3 * -{variable}_exp or {variable}_v_int % ({variable}_d_int * 10 ** -{variable}_exp) != 0:'):
-                self.exc('{name} must be multiple of {multipleOf}', rule='multipleOf')
+                self.exc('{name} must be multiple of {}', self._definition['multipleOf'], rule='multipleOf')
 
     def _generate_decimal_mantissa(self):
         self.l('{variable}_d = {variable} if isinstance({variable}, Decimal) else Decimal(str({variable}))')
@@ -478,8 +477,8 @@ class CodeGeneratorDraft04(CodeGenerator):
             if not isinstance(self._definition['minItems'], (int, float)):
                 raise JsonSchemaDefinitionException('minItems must be a number')
             self.create_variable_with_length()
-            with self.l('if {variable}_len < {minItems}:'):
-                self.exc('{name} must contain at least {minItems} items', rule='minItems')
+            with self.l('if {variable}_len < {}:', repr_number(self._definition['minItems'])):
+                self.exc('{name} must contain at least {} items', self._definition['minItems'], rule='minItems')
 
     def generate_max_items(self):
         self.create_variable_is_list()
@@ -487,8 +486,8 @@ class CodeGeneratorDraft04(CodeGenerator):
             if not isinstance(self._definition['maxItems'], (int, float)):
                 raise JsonSchemaDefinitionException('maxItems must be a number')
             self.create_variable_with_length()
-            with self.l('if {variable}_len > {maxItems}:'):
-                self.exc('{name} must contain less than or equal to {maxItems} items', rule='maxItems')
+            with self.l('if {variable}_len > {}:', repr_number(self._definition['maxItems'])):
+                self.exc('{name} must contain less than or equal to {} items', self._definition['maxItems'], rule='maxItems')
 
     def generate_unique_items(self):
         """
@@ -597,8 +596,8 @@ class CodeGeneratorDraft04(CodeGenerator):
             if not isinstance(self._definition['minProperties'], (int, float)):
                 raise JsonSchemaDefinitionException('minProperties must be a number')
             self.create_variable_with_length()
-            with self.l('if {variable}_len < {minProperties}:'):
-                self.exc('{name} must contain at least {minProperties} properties', rule='minProperties')
+            with self.l('if {variable}_len < {}:', repr_number(self._definition['minProperties'])):
+                self.exc('{name} must contain at least {} properties', self._definition['minProperties'], rule='minProperties')
 
     def generate_max_properties(self):
         self.create_variable_is_dict()
@@ -606,8 +605,8 @@ class CodeGeneratorDraft04(CodeGenerator):
             if not isinstance(self._definition['maxProperties'], (int, float)):
                 raise JsonSchemaDefinitionException('maxProperties must be a number')
             self.create_variable_with_length()
-            with self.l('if {variable}_len > {maxProperties}:'):
-                self.exc('{name} must contain less than or equal to {maxProperties} properties', rule='maxProperties')
+            with self.l('if {variable}_len > {}:', repr_number(self._definition['maxProperties'])):
+                self.exc('{name} must contain less than or equal to {} properties', self._definition['maxProperties'], rule='maxProperties')
 
     def generate_required(self):
         self.create_variable_is_dict()
@@ -626,10 +625,10 @@ class CodeGeneratorDraft04(CodeGenerator):
                 ]
                 if not_possible:
                     raise JsonSchemaDefinitionException('{}: items {} are required but not allowed'.format(self._variable, not_possible))
-            self.l('{variable}__missing_keys = set({required}) - {variable}.keys()')
+            self.l('{variable}__missing_keys = set({}) - {variable}.keys()', repr(self._definition['required']))
             with self.l('if {variable}__missing_keys:'):
                 dynamic = 'str(sorted({variable}__missing_keys)) + " properties"'
-                self.exc('{name} must contain ', self.e(self._definition['required']), rule='required', append_to_msg=dynamic)
+                self.exc('{name} must contain ', rule='required', append_to_msg=dynamic)
 
     def generate_properties(self):
         """
@@ -650,11 +649,12 @@ class CodeGeneratorDraft04(CodeGenerator):
             self.create_variable_keys()
             for key, prop_definition in self._definition['properties'].items():
                 key_name = re.sub(r'($[^a-zA-Z]|[^a-zA-Z0-9])', '', key)
+                key_literal = self.string_literal(key)
                 if not isinstance(prop_definition, (dict, bool)):
                     raise JsonSchemaDefinitionException('{}[{}] must be object'.format(self._variable, key_name))
-                with self.l('if "{}" in {variable}_keys:', self.e(key)):
-                    self.l('{variable}_keys.remove("{}")', self.e(key))
-                    self.l('{variable}__{0} = {variable}["{1}"]', key_name, self.e(key))
+                with self.l('if {} in {variable}_keys:', key_literal):
+                    self.l('{variable}_keys.remove({})', key_literal)
+                    self.l('{variable}__{0} = {variable}[{1}]', key_name, key_literal)
                     self.generate_func_code_block(
                         prop_definition,
                         '{}__{}'.format(self._variable, key_name),
@@ -662,7 +662,7 @@ class CodeGeneratorDraft04(CodeGenerator):
                         clear_variables=True,
                     )
                 if self._use_default and isinstance(prop_definition, dict) and 'default' in prop_definition:
-                    self.l('else: {variable}["{}"] = {}', self.e(key), repr_default(prop_definition['default']))
+                    self.l('else: {variable}[{}] = {}', key_literal, repr_default(prop_definition['default']))
 
     def generate_pattern_properties(self):
         """
@@ -766,13 +766,13 @@ class CodeGeneratorDraft04(CodeGenerator):
                 if values == [] or values is True:
                     continue
                 is_empty = False
-                with self.l('if "{}" in {variable}:', self.e(key)):
+                with self.l('if {} in {variable}:', self.string_literal(key)):
                     if values is False:
-                        self.exc('{} in {name} must not be there', self.e(key), rule=rule)
+                        self.exc('{} in {name} must not be there', key, rule=rule)
                     elif isinstance(values, list):
                         for value in values:
-                            with self.l('if "{}" not in {variable}:', self.e(value)):
-                                self.exc('{name} missing dependency {} for {}', self.e(value), self.e(key), rule=rule)
+                            with self.l('if {} not in {variable}:', self.string_literal(value)):
+                                self.exc('{name} missing dependency {} for {}', value, key, rule=rule)
                     else:
                         code_len = len(self._code)
                         self.generate_func_code_block(values, self._variable, self._variable_name, clear_variables=True)

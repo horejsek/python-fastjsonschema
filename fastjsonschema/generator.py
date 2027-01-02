@@ -262,19 +262,22 @@ class CodeGenerator:
     def l(self, line, *args, **kwds):
         """
         Short-cut of line. Used for inserting line. It's formated with parameters
-        ``variable``, ``variable_name`` (as ``name`` for short-cut), all keys from
-        current JSON schema ``definition`` and also passed arguments in ``args``
-        and named ``kwds``.
+        ``variable``, ``variable_name`` (as ``name`` for short-cut) and also passed
+        arguments in ``args`` and named ``kwds``.
+
+        Arguments are inserted as Python source. Values from the JSON schema are not
+        available in the template on their own, they have to be passed rendered as
+        a literal (see ``repr_number``, ``repr_default`` and ``string_literal``).
 
         .. code-block:: python
 
-            self.l('if {variable} not in {enum}: raise JsonSchemaValueException("Wrong!")')
+            self.l('if {variable} not in {}: raise JsonSchemaValueException("Wrong!")', repr(enum))
 
         When you want to indent block, use it as context manager. For example:
 
         .. code-block:: python
 
-            with self.l('if {variable} not in {enum}:'):
+            with self.l('if {variable} not in {}:', repr(enum)):
                 self.l('raise JsonSchemaValueException("Wrong!")')
         """
         spaces = ' ' * self.INDENT * self._indent
@@ -287,13 +290,7 @@ class CodeGenerator:
             if '{' in name or '}' in name:
                 name = name + '".format(**locals()) + "'
 
-        context = dict(
-            self._definition if self._definition and self._definition is not True else {},
-            variable=self._variable,
-            name=name,
-            **kwds
-        )
-        line = line.format(*args, **context)
+        line = line.format(*args, variable=self._variable, name=name, **kwds)
         line = line.replace('\n', '\\n').replace('\r', '\\r')
         self._code.append(spaces + line)
         return line
@@ -310,15 +307,29 @@ class CodeGenerator:
             return string.encode('unicode_escape').decode('ascii').replace('"', '\\"')
         return str(string).replace('"', '\\"')
 
+    def string_literal(self, string):
+        """
+        Renders a string from the schema as Python source, including the quotes.
+
+        .. code-block:: python
+
+            self.l('if {} in {variable}:', self.string_literal(key))
+        """
+        return '"' + self.e(string) + '"'
+
     def exc(self, msg, *args, append_to_msg=None, rule=None):
         """
         Short-cut for creating raising exception in the code.
+
+        Values in ``args`` are escaped here, so pass them as they are in the schema.
+        ``append_to_msg`` is Python source, ``args`` are not meant to be used in it.
         """
         definition = self._expand_refs(self._definition) if self._detailed_exceptions else self._definition
         definition_rule = self.e(definition.get(rule) if isinstance(definition, dict) else None)
         if self._discard_errors:
             self.l('raise JsonSchemaValueException({})', repr(rule))
             return
+        args = [self.e(arg) for arg in args]
         if not self._detailed_exceptions:
             if self._fast_fail:
                 self.l('raise JsonSchemaValueException("'+msg+'")', *args, definition_rule=definition_rule)
