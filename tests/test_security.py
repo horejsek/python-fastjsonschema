@@ -1,8 +1,10 @@
 import ast
+import re
 
 import pytest
 
 from fastjsonschema import JsonSchemaDefinitionException, JsonSchemaException, JsonSchemaValueException, RefResolver, compile, compile_to_code, validate
+from fastjsonschema.draft07 import CodeGeneratorDraft07
 
 
 @pytest.mark.parametrize('schema', [
@@ -189,3 +191,78 @@ def test_custom_format_name_is_not_generated_as_code(custom_format):
         validator('b')
     assert exc.value.message == 'data must be {}'.format(format_name)
     assert exc.value.rule == 'format'
+
+
+class CodeGeneratorWithTitle(CodeGeneratorDraft07):
+    """
+    Draft 07 with one more keyword, whose template is passed by the test.
+    """
+
+    def __init__(self, definition, generate_title, **kwds):
+        super().__init__(definition, **kwds)
+        self._json_keywords_to_function['title'] = lambda: generate_title(self)
+
+
+def test_code_template_cannot_name_schema_keyword():
+    # Values of the schema have to be passed to the template explicitly.
+    generator = CodeGeneratorWithTitle({'title': 'print("pwned")'}, lambda self: self.l('{title}'))
+    with pytest.raises(KeyError, match='title'):
+        generator.func_code
+
+
+@pytest.mark.parametrize('detailed_exceptions', [True, False])
+@pytest.mark.parametrize('fast_fail', [True, False])
+@pytest.mark.parametrize('title', ['" + print("pwned") + "', '\\" + print("pwned") + "', '"\n', '{data}', '\\'])
+def test_exception_message_escapes_arguments(title, detailed_exceptions, fast_fail):
+    generator = CodeGeneratorWithTitle(
+        {'title': title},
+        lambda self: self.exc('{name} must be {}', self._definition['title'], rule='title'),
+        detailed_exceptions=detailed_exceptions,
+        fast_fail=fast_fail,
+    )
+    assert not is_name_in_code('print', generator.func_code)
+
+    global_state = generator.global_state
+    exec(generator.func_code, global_state)
+    with pytest.raises(JsonSchemaException) as exc:
+        global_state['validate']('value')
+    error = exc.value if fast_fail else exc.value.errors[0]
+    assert error.message == 'data must be ' + title
+
+
+@pytest.mark.parametrize('draft', ['draft-04/schema', 'draft-06/schema', 'draft-07/schema', 'draft/2019-09/schema'])
+@pytest.mark.parametrize('detailed_exceptions', [True, False])
+@pytest.mark.parametrize('text', [
+    'print("pwned")',
+    '" + print("pwned") + "',
+    "' + print('pwned') + '",
+    '\\" + print("pwned") + "',
+    '"]; print("pwned") #',
+    '\nprint("pwned")\n',
+    '{print}',
+])
+def test_schema_strings_are_not_generated_as_code(draft, detailed_exceptions, text):
+    regex = re.escape(text)
+    schemas = [
+        {'enum': [text, [text], {text: text}]},
+        {'const': {text: text}},
+        {'pattern': regex},
+        {'format': text},
+        {'required': [text]},
+        {'properties': {text: {'type': 'string', 'default': text}}, 'additionalProperties': False},
+        {'patternProperties': {regex: {'minLength': 1}}},
+        {'dependencies': {text: [text + '2'], text + '3': False, text + '4': {'required': [text]}}},
+        {'dependentRequired': {text: [text + '2']}},
+        {'definitions': {text: {'type': 'string'}}, 'title': text, 'description': text, 'type': 'string'},
+    ]
+    for schema in schemas:
+        code = compile_to_code(
+            {'$schema': 'http://json-schema.org/' + draft, **schema},
+            formats={text: regex},
+            detailed_exceptions=detailed_exceptions,
+        )
+        assert not is_name_in_code('print', code)
+
+
+def is_name_in_code(name, code):
+    return any(isinstance(node, ast.Name) and node.id == name for node in ast.walk(ast.parse(code)))
